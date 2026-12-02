@@ -123,13 +123,56 @@ class OpenFinanceTest extends TestCase
         $this->assertSame('pluggy-corrente', $this->corrente->refresh()->pluggy_conta_id);
         $this->assertSame('pluggy-cartao', $this->cartao->refresh()->pluggy_conta_id);
 
-        // O pendente fica de fora: ainda pode mudar ou sumir.
+        // Na conta o pendente fica de fora: ainda pode mudar ou sumir.
         $this->assertSame(['Salário' => 410000, 'Padaria' => -5000, 'Lanche à noite' => -1990], $this->valores($this->corrente));
         $this->assertSame(['Mercado' => -12035, 'Loja nos EUA' => -5732, 'Pagamento recebido' => 30000], $this->valores($this->cartao));
 
         $lancamento = Lancamento::query()->where('descricao', 'Mercado')->firstOrFail();
         $this->assertSame(OrigemLancamento::Importado, $lancamento->origem);
         $this->assertSame('c1', $lancamento->id_externo);
+    }
+
+    public function test_no_cartao_o_pendente_entra_e_o_pagamento_nao_conta_em_dobro(): void
+    {
+        $this->paginas['pluggy-cartao'] = [[
+            // A fatura aberta do Carrefour vem inteira como pendente.
+            $this->transacao('c1', '2026-11-28T00:00:00.000Z', 45.00, 'DEBIT', 'Compra da fatura aberta', 'PENDING'),
+            // O mesmo pagamento duas vezes: o DEBIT "PAGAMENTO PIX" e o CREDIT "Pagamento recebido".
+            $this->transacao('c2', '2026-10-07T00:00:00.000Z', 1988.44, 'DEBIT', 'PAGAMENTO PIX'),
+            $this->transacao('c3', '2026-10-08T00:00:00.000Z', -1988.44, 'CREDIT', 'Pagamento recebido'),
+            // Outro pagamento, só como CREDIT: entra.
+            $this->transacao('c4', '2026-11-08T00:00:00.000Z', -500.00, 'CREDIT', 'Pagamento recebido'),
+        ]];
+        $this->pluggyResponde();
+
+        $this->sincronizarVinculando();
+
+        $cartao = $this->cartao->lancamentos()->orderBy('data')->get()->map(fn (Lancamento $l) => [$l->data->toDateString(), $l->descricao, (int) $l->valor])->all();
+        $this->assertSame([
+            ['2026-10-07', 'PAGAMENTO PIX', 198844],
+            ['2026-11-08', 'Pagamento recebido', 50000],
+            ['2026-11-28', 'Compra da fatura aberta', -4500],
+        ], $cartao);
+    }
+
+    public function test_o_pagamento_pendente_nao_duplica_quando_a_fatura_fecha(): void
+    {
+        $this->paginas['pluggy-cartao'] = [[
+            $this->transacao('p1', '2026-11-30T00:00:00.000Z', 700.00, 'DEBIT', 'PAGAMENTO PIX', 'PENDING'),
+        ]];
+        $this->pluggyResponde();
+        $this->sincronizarVinculando();
+
+        // Fechada a fatura, o pagamento volta lançado, com id novo, e ganha o par "Pagamento recebido".
+        $this->travelTo('2026-12-10 10:00:00');
+        $this->paginas['pluggy-cartao'] = [[
+            $this->transacao('p1-lancado', '2026-11-30T00:00:00.000Z', 700.00, 'DEBIT', 'PAGAMENTO PIX'),
+            $this->transacao('p2', '2026-12-01T00:00:00.000Z', -700.00, 'CREDIT', 'Pagamento recebido'),
+        ]];
+        $this->artisan('openfinance:sincronizar')->assertSuccessful();
+
+        $this->assertSame(['PAGAMENTO PIX' => 70000], $this->valores($this->cartao));
+        $this->assertSame(1, $this->cartao->lancamentos()->count());
     }
 
     public function test_a_data_so_dia_nao_vira_o_dia_anterior_e_a_com_hora_vira_o_dia_de_sao_paulo(): void

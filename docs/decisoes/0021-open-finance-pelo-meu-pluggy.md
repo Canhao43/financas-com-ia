@@ -13,7 +13,9 @@ Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que p
 - **Comando, sem prévia:** `php artisan openfinance:sincronizar` prepara e confirma com as decisões padrão da prévia (nova entra, parecida com manual vincula, repetida fica de fora). Cada conta sincronizada vira uma importação que se desfaz na tela de Importações.
 - **Cada conta do Open Finance é vinculada a uma conta do app uma vez**, escolhida no terminal (`contas.pluggy_conta_id`, único). A conta do app é criada na tela, com o saldo inicial que a pessoa conhece.
 - **O sinal sai do tipo, não do valor.** No cartão, compra vem positiva (aumenta a fatura) e pagamento negativo, o contrário da conta corrente. `DEBIT` vira saída e `CREDIT` entrada nos dois casos.
-- **Só lançamento `POSTED`.** O pendente ainda pode mudar de valor ou sumir.
+- **Na conta, só lançamento `POSTED`.** O pendente ainda pode mudar de valor ou sumir.
+- **No cartão, `PENDING` também entra.** O Carrefour só marca como lançadas as duas últimas faturas fechadas: a fatura aberta inteira (e faturas antigas) vem como pendente, e sem ela o saldo do cartão no app nunca bate com a fatura. Quando o pendente volta lançado, a deduplicação pela impressão (data, valor, descrição) o reconhece.
+- **No cartão, pagamento de fatura é sempre entrada, e conta uma vez só.** Descrição que começa com "PAGAMENTO" abate a fatura mesmo vindo como `DEBIT`. O Carrefour registra cada pagamento duas vezes, um `DEBIT` "PAGAMENTO PIX" (que já existe enquanto pendente) e um `CREDIT` "Pagamento recebido" de mesmo valor: o `CREDIT` com um `DEBIT` de mesmo valor até 5 dias antes ou depois fica de fora.
 - **Compra no exterior vale pelo valor convertido** (`amountInAccountCurrency`).
 - **Data:** meia-noite UTC em ponto é "só o dia" e fica como veio. Com hora de verdade, converte para São Paulo (a compra das 22h já é o dia seguinte em UTC).
 - **Janela:** da segunda vez em diante, a partir de 10 dias antes do fim da última sincronização; na primeira, 90 dias ou o `--desde`. O que vier repetido a deduplicação reconhece.
@@ -28,6 +30,8 @@ Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que p
 - **Sincronizar sozinho, com agendamento.** Exigiria algo ligado o tempo todo; o comando roda quando a pessoa quiser (ou pelo Agendador de Tarefas do Windows).
 - **Criar a conta do app a partir do Open Finance.** O saldo inicial certo só a pessoa sabe.
 - **O sinal pelo valor.** Erraria todo lançamento de cartão.
+- **Pendente no cartão só da fatura aberta.** Os pendentes antigos do Carrefour nunca viram lançados; ficariam de fora para sempre.
+- **Ficar com o `CREDIT` do pagamento em dobro.** Ele só aparece quando a fatura fecha; o `DEBIT` pendente já teria entrado antes, e o pagamento contaria duas vezes.
 
 ## Consequências
 
@@ -36,10 +40,14 @@ Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que p
 - Banco conectado depois no Meu Pluggy precisa ser autorizado de novo no dashboard do Pluggy, e o Item ID novo entra no `.env`.
 - Uma sincronização descarta a prévia de OFX que estiver pendente (o app tem uma prévia por vez).
 - Se o Pluggy recriar um lançamento com id novo e outra descrição, ele entra duplicado; o desfazer e a edição resolvem.
+- Compra pendente no cartão que o banco cancela (pré-autorização) ou que volta lançada com outra data ou valor fica no app; o desfazer e a edição resolvem.
+- Compra de cartão cuja descrição começa com "PAGAMENTO" viraria entrada; não apareceu em nenhum dos cartões conectados.
 
 ## Como é verificado
 
 - `OpenFinanceTest::test_vincula_as_contas_e_importa_com_o_sinal_do_app`
+- `OpenFinanceTest::test_no_cartao_o_pendente_entra_e_o_pagamento_nao_conta_em_dobro`
+- `OpenFinanceTest::test_o_pagamento_pendente_nao_duplica_quando_a_fatura_fecha`
 - `OpenFinanceTest::test_a_data_so_dia_nao_vira_o_dia_anterior_e_a_com_hora_vira_o_dia_de_sao_paulo`
 - `OpenFinanceTest::test_cada_conta_vira_uma_importacao_e_so_a_corrente_leva_o_saldo_para_conferir`
 - `OpenFinanceTest::test_de_novo_nao_duplica_e_busca_a_partir_do_fim_da_ultima_menos_a_margem`

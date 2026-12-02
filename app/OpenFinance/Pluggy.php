@@ -4,6 +4,7 @@ namespace App\OpenFinance;
 
 use App\Ofx\Extrato;
 use App\Ofx\TransacaoOfx;
+use App\Support\Texto;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -54,13 +55,15 @@ final class Pluggy
 
     /**
      * Os lançamentos de uma conta no período, com o sinal do app: saída negativa, entrada positiva.
-     * Só os já lançados (POSTED): o pendente ainda pode mudar de valor ou sumir.
+     * Na conta, só os já lançados (POSTED): o pendente ainda pode mudar de valor ou sumir. No
+     * cartão, o pendente também entra: há banco (o Carrefour) que só marca como lançadas as duas
+     * últimas faturas fechadas, e a fatura aberta inteira, que é o saldo do cartão, vem pendente.
      *
      * @throws FalhaNoPluggy
      */
     public function extrato(ContaDoPluggy $conta, CarbonImmutable $de, CarbonImmutable $ate): Extrato
     {
-        $transacoes = [];
+        $lidas = [];
         $cursor = null;
         $paginas = 0;
 
@@ -73,14 +76,22 @@ final class Pluggy
             ]), "os lançamentos de {$conta->descricao()}");
 
             foreach ($this->lista($resposta['results'] ?? null) as $transacao) {
-                if (($transacao['status'] ?? 'POSTED') === 'POSTED') {
-                    $transacoes[] = $this->transacao($transacao, $conta);
+                $status = $transacao['status'] ?? 'POSTED';
+
+                if ($status === 'POSTED' || ($conta->cartao && $status === 'PENDING')) {
+                    $lidas[] = $transacao;
                 }
             }
 
             $cursor = is_string($resposta['next'] ?? null) && $resposta['next'] !== '' ? $resposta['next'] : null;
             // Teto de páginas (500 lançamentos cada): um cursor que não acaba não vira laço infinito.
         } while ($cursor !== null && ++$paginas < 100);
+
+        if ($conta->cartao) {
+            $lidas = $this->semPagamentoEmDobro($lidas);
+        }
+
+        $transacoes = array_map(fn (array $transacao) => $this->transacao($transacao, $conta), $lidas);
 
         usort($transacoes, fn (TransacaoOfx $a, TransacaoOfx $b) => $a->data <=> $b->data);
 
@@ -114,27 +125,92 @@ final class Pluggy
         // O tipo diz a direção nos dois casos. Pelo sinal não dá: no cartão, compra vem positiva
         // (aumenta a fatura) e pagamento negativo, o contrário da conta corrente. Sem o tipo, fica
         // a regra do sinal de cada um.
-        $saida = match ($transacao['type'] ?? null) {
-            'DEBIT' => true,
-            'CREDIT' => false,
+        // Pagamento de fatura sempre abate a fatura, mesmo quando o banco o manda como DEBIT
+        // (o Carrefour manda o "PAGAMENTO PIX" assim).
+        $saida = match (true) {
+            $conta->cartao && $this->pagamento($transacao) => false,
+            ($transacao['type'] ?? null) === 'DEBIT' => true,
+            ($transacao['type'] ?? null) === 'CREDIT' => false,
             default => $conta->cartao ? $valor > 0 : $valor < 0,
         };
         $centavos = abs($valor);
-
-        $descricao = '';
-        foreach (['description', 'descriptionRaw'] as $campo) {
-            if (is_string($transacao[$campo] ?? null) && trim($transacao[$campo]) !== '') {
-                $descricao = trim($transacao[$campo]);
-                break;
-            }
-        }
+        $descricao = $this->descricao($transacao);
 
         return new TransacaoOfx(
-            data: $this->data(is_string($transacao['date'] ?? null) ? $transacao['date'] : ''),
+            data: $this->data($this->texto($transacao, 'date')),
             valor: $saida ? -$centavos : $centavos,
             descricao: mb_substr($descricao !== '' ? $descricao : 'Sem descrição', 0, 255),
             fitid: is_scalar($transacao['id'] ?? null) ? (string) $transacao['id'] : null,
         );
+    }
+
+    /**
+     * O Carrefour registra cada pagamento de fatura duas vezes: um DEBIT "PAGAMENTO PIX" (que já
+     * existe enquanto pendente) e, quando a fatura fecha, um CREDIT "Pagamento recebido" de mesmo
+     * valor. Contados os dois, o pagamento abateria a fatura em dobro. Fica o DEBIT, o que aparece
+     * primeiro: assim a sincronização de antes e a de depois do fechamento contam o mesmo.
+     *
+     * @param  list<array<mixed>>  $transacoes
+     * @return list<array<mixed>>
+     */
+    private function semPagamentoEmDobro(array $transacoes): array
+    {
+        $debitos = array_filter($transacoes, fn (array $t) => $this->pagamento($t) && ($t['type'] ?? null) === 'DEBIT');
+
+        return array_values(array_filter($transacoes, function (array $t) use (&$debitos) {
+            if (! $this->pagamento($t) || ($t['type'] ?? null) !== 'CREDIT') {
+                return true;
+            }
+
+            foreach ($debitos as $i => $debito) {
+                if ($this->valorEmCentavos($debito) === $this->valorEmCentavos($t)
+                    && abs($this->data($this->texto($debito, 'date'))->diffInDays($this->data($this->texto($t, 'date')))) <= 5) {
+                    unset($debitos[$i]); // um débito cobre um crédito só
+
+                    return false;
+                }
+            }
+
+            return true;
+        }));
+    }
+
+    /**
+     * @param  array<mixed>  $transacao
+     */
+    private function pagamento(array $transacao): bool
+    {
+        return str_starts_with(Texto::normalizar($this->descricao($transacao)), 'PAGAMENTO');
+    }
+
+    /**
+     * @param  array<mixed>  $transacao
+     */
+    private function valorEmCentavos(array $transacao): int
+    {
+        return abs(self::centavos($transacao['amountInAccountCurrency'] ?? $transacao['amount'] ?? 0));
+    }
+
+    /**
+     * @param  array<mixed>  $transacao
+     */
+    private function descricao(array $transacao): string
+    {
+        foreach (['description', 'descriptionRaw'] as $campo) {
+            if ($this->texto($transacao, $campo) !== '') {
+                return $this->texto($transacao, $campo);
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * @param  array<mixed>  $transacao
+     */
+    private function texto(array $transacao, string $campo): string
+    {
+        return is_string($transacao[$campo] ?? null) ? trim($transacao[$campo]) : '';
     }
 
     /**

@@ -80,7 +80,7 @@ O detalhe (contexto, alternativas descartadas, consequências e o teste que prov
 - [**Histórico só em texto**](docs/decisoes/0018-historico-so-em-texto.md): o raciocínio assinado do modelo não quebra a conversa.
 - [**IA testada sem chamar a API**](docs/decisoes/0019-ia-testada-sem-chamar-a-api.md): o SDK de verdade, com o transporte HTTP trocado.
 - [**Análise do mês**](docs/decisoes/0020-analise-do-mes.md): uma chamada, uma correção com a lista exata, e o aviso quando os números mudam.
-- [**Open Finance pelo Meu Pluggy**](docs/decisoes/0021-open-finance-pelo-meu-pluggy.md): grátis para uso pessoal, pela mesma importação do OFX, com o sinal do cartão certo.
+- [**Open Finance pelo Meu Pluggy**](docs/decisoes/0021-open-finance-pelo-meu-pluggy.md): grátis para uso pessoal, pela mesma importação do OFX, com o sinal do cartão certo, a fatura aberta (que vem pendente) e o pagamento da fatura contado uma vez só.
 - [**Gemini como segundo provedor**](docs/decisoes/0022-gemini-como-segundo-provedor.md): uma interface, Claude ou Gemini no `.env`, e a privacidade que depende do projeto da chave.
 
 ## Stack
