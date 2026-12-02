@@ -84,11 +84,15 @@ class OpenFinanceTest extends TestCase
             ]]),
             'api.pluggy.ai/v2/transactions*' => function (Request $request) {
                 $paginas = $this->paginas[$request['accountId']] ?? [[]];
+                if (isset($request['after']) && ! ctype_digit((string) $request['after'])) {
+                    return Http::response(['message' => 'Invalid cursor.', 'code' => 400, 'codeDescription' => 'INVALID_CURSOR'], 400);
+                }
                 $pagina = (int) ($request['after'] ?? 0);
 
                 return Http::response([
                     'results' => $paginas[$pagina],
-                    'next' => isset($paginas[$pagina + 1]) ? (string) ($pagina + 1) : null,
+                    // Como a API manda: a consulta da próxima página, não só o cursor.
+                    'next' => isset($paginas[$pagina + 1]) ? '?accountId='.$request['accountId'].'&dateFrom='.$request['dateFrom'].'&after='.($pagina + 1) : null,
                 ]);
             },
         ]);

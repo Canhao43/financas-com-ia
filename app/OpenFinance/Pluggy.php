@@ -83,7 +83,7 @@ final class Pluggy
                 }
             }
 
-            $cursor = is_string($resposta['next'] ?? null) && $resposta['next'] !== '' ? $resposta['next'] : null;
+            $cursor = $this->cursor($resposta['next'] ?? null);
             // Teto de páginas (500 lançamentos cada): um cursor que não acaba não vira laço infinito.
         } while ($cursor !== null && ++$paginas < 100);
 
@@ -103,6 +103,25 @@ final class Pluggy
             saldo: $conta->saldo,
             saldoEm: $conta->saldo === null ? null : CarbonImmutable::today(),
         );
+    }
+
+    /**
+     * O "next" da API não é só o cursor: é a consulta da próxima página inteira, para colar no fim
+     * do caminho ("?accountId=...&after=..."). Mandado de volta como "after", vira erro 400.
+     */
+    private function cursor(mixed $proxima): ?string
+    {
+        if (! is_string($proxima) || $proxima === '') {
+            return null;
+        }
+
+        if (! str_contains($proxima, '=')) {
+            return $proxima;
+        }
+
+        parse_str(ltrim((string) (parse_url($proxima, PHP_URL_QUERY) ?? $proxima), '?'), $consulta);
+
+        return is_string($consulta['after'] ?? null) && $consulta['after'] !== '' ? $consulta['after'] : null;
     }
 
     /**

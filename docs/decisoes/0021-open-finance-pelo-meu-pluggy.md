@@ -8,7 +8,7 @@ Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que p
 
 ## Decisão
 
-- **Fonte: Meu Pluggy**, lido pela API do Pluggy (`/auth`, `/accounts`, `/v2/transactions` com cursor). Credenciais e Item IDs no `.env` (`PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_ITEMS`). O app só lê.
+- **Fonte: Meu Pluggy**, lido pela API do Pluggy (`/auth`, `/accounts`, `/v2/transactions` com cursor, tirado do `after` que vem dentro do `next`). Credenciais e Item IDs no `.env` (`PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_ITEMS`). O app só lê.
 - **O Pluggy vira um `Extrato`, o mesmo que o leitor de OFX produz.** Deduplicação (o id do Pluggy faz o papel do FITID), vínculo com lançamento manual, regras de categoria e desfazer são os mesmos para as duas origens.
 - **Comando, sem prévia:** `php artisan openfinance:sincronizar` prepara e confirma com as decisões padrão da prévia (nova entra, parecida com manual vincula, repetida fica de fora). Cada conta sincronizada vira uma importação que se desfaz na tela de Importações.
 - **Cada conta do Open Finance é vinculada a uma conta do app uma vez**, escolhida no terminal (`contas.pluggy_conta_id`, único). A conta do app é criada na tela, com o saldo inicial que a pessoa conhece.
