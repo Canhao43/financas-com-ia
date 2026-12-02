@@ -15,7 +15,7 @@ use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 
 // Só o que o formulário edita. Origem e vínculo com a importação quem grava é o importador.
-#[Fillable(['conta_id', 'categoria_id', 'data', 'descricao', 'valor', 'reembolso_de_id'])]
+#[Fillable(['conta_id', 'categoria_id', 'data', 'descricao', 'valor', 'reembolso_de_id', 'pessoa_id'])]
 class Lancamento extends Model
 {
     /**
@@ -86,6 +86,26 @@ class Lancamento extends Model
     public function reembolsos(): HasMany
     {
         return $this->hasMany(Lancamento::class, 'reembolso_de_id');
+    }
+
+    /**
+     * No reembolso: quem pagou.
+     *
+     * @return BelongsTo<Pessoa, $this>
+     */
+    public function pessoa(): BelongsTo
+    {
+        return $this->belongsTo(Pessoa::class);
+    }
+
+    /**
+     * No gasto: quanto cada pessoa deve dele.
+     *
+     * @return HasMany<Parte, $this>
+     */
+    public function partes(): HasMany
+    {
+        return $this->hasMany(Parte::class);
     }
 
     /**

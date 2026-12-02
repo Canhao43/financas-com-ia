@@ -83,6 +83,7 @@ O detalhe (contexto, alternativas descartadas, consequências e o teste que prov
 - [**Open Finance pelo Meu Pluggy**](docs/decisoes/0021-open-finance-pelo-meu-pluggy.md): grátis para uso pessoal, pela mesma importação do OFX, com o sinal do cartão certo, a fatura aberta (que vem pendente), o pagamento da fatura contado uma vez só e o total dos cofrinhos de cada banco ao lado do saldo.
 - [**Gemini como segundo provedor**](docs/decisoes/0022-gemini-como-segundo-provedor.md): uma interface, Claude ou Gemini no `.env`, e a privacidade que depende do projeto da chave.
 - [**O reembolso abate o gasto**](docs/decisoes/0023-reembolso-abate-o-gasto.md): o PIX do amigo que pagou a parte dele não é receita; abate a despesa na categoria e no mês do gasto.
+- [**Quem me deve**](docs/decisoes/0024-quem-me-deve.md): a parte de cada pessoa fica no gasto, e o reembolso dela dá a baixa; o app sugere o PIX que paga a parte.
 
 ## Stack
 

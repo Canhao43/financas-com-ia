@@ -7,11 +7,14 @@ use App\Http\Requests\SalvarLancamentoRequest;
 use App\Models\Categoria;
 use App\Models\Conta;
 use App\Models\Lancamento;
+use App\Models\Parte;
+use App\Models\Pessoa;
 use App\Support\Dinheiro;
 use App\Support\Mes;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,6 +32,7 @@ class LancamentoController extends Controller
         $lancamentos = Lancamento::query()
             ->with(['conta:id,nome', 'categoria:id,nome', 'reembolsoDe:id,descricao,data'])
             ->withSum('reembolsos', 'valor')
+            ->withSum('partes', 'valor')
             ->doMes($mes)
             ->when($contaId, fn ($query) => $query->where('conta_id', $contaId))
             ->when($categoria, fn ($query, Categoria $categoria) => $query->where('categoria_id', $categoria->id))
@@ -61,6 +65,8 @@ class LancamentoController extends Controller
                 ],
                 // Quanto deste gasto já voltou em reembolsos.
                 'reembolsado' => (int) ($lancamento->getAttribute('reembolsos_sum_valor') ?? 0),
+                // O que as pessoas ainda devem deste gasto: as partes menos o que já voltou.
+                'aReceber' => max(0, (int) ($lancamento->getAttribute('partes_sum_valor') ?? 0) - (int) ($lancamento->getAttribute('reembolsos_sum_valor') ?? 0)),
             ]),
             // Totais calculados aqui e testados — nunca no front, nunca por IA.
             'totais' => [
@@ -82,7 +88,12 @@ class LancamentoController extends Controller
 
     public function store(SalvarLancamentoRequest $request): RedirectResponse
     {
-        $lancamento = Lancamento::query()->create($request->dadosDoLancamento());
+        $lancamento = DB::transaction(function () use ($request) {
+            $lancamento = Lancamento::query()->create($request->dadosDoLancamento());
+            $lancamento->partes()->createMany($request->partes());
+
+            return $lancamento;
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Lançamento salvo.']);
 
@@ -102,6 +113,11 @@ class LancamentoController extends Controller
                 'conta_id' => $lancamento->conta_id,
                 'categoria_id' => $lancamento->categoria_id,
                 'reembolso_de_id' => $lancamento->reembolso_de_id,
+                'pessoa_id' => $lancamento->pessoa_id,
+                'partes' => $lancamento->partes()->orderBy('id')->get()->map(fn (Parte $parte) => [
+                    'pessoa_id' => $parte->pessoa_id,
+                    'valor' => Dinheiro::paraTexto($parte->valor),
+                ]),
             ],
             'padrao' => null,
         ]);
@@ -109,7 +125,12 @@ class LancamentoController extends Controller
 
     public function update(SalvarLancamentoRequest $request, Lancamento $lancamento): RedirectResponse
     {
-        $lancamento->update($request->dadosDoLancamento());
+        DB::transaction(function () use ($request, $lancamento) {
+            $lancamento->update($request->dadosDoLancamento());
+            // O formulário manda todas as partes: as que não vieram saíram.
+            $lancamento->partes()->delete();
+            $lancamento->partes()->createMany($request->partes());
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Lançamento atualizado.']);
 
@@ -127,12 +148,13 @@ class LancamentoController extends Controller
     }
 
     /**
-     * @return array{gastos: mixed, contas: mixed, categorias: mixed}
+     * @return array{gastos: mixed, pessoas: mixed, contas: mixed, categorias: mixed}
      */
     private function opcoes(?Lancamento $lancamento = null): array
     {
         return [
             'gastos' => $this->gastosParaReembolso($lancamento),
+            'pessoas' => Pessoa::query()->orderBy('nome')->get(['id', 'nome']),
             // Arquivadas ficam de fora, exceto a do próprio lançamento em edição.
             'contas' => Conta::query()
                 ->where(fn ($query) => $query
