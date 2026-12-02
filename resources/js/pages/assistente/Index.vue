@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import { TriangleAlert } from '@lucide/vue';
 import AssistenteController from '@/actions/App/Http/Controllers/AssistenteController';
 import CaixaDePergunta from '@/components/CaixaDePergunta.vue';
@@ -23,6 +23,8 @@ defineProps<{
     conversas: { id: number; titulo: string; atualizadaEm: string | null }[];
 }>();
 
+const page = usePage();
+
 const sugestoes = [
     'Quanto gastei este mês?',
     'Em que categoria mais gastei no mês passado?',
@@ -38,7 +40,7 @@ const sugestoes = [
         <Heading
             variant="small"
             title="Assistente"
-            description="O Claude responde consultando os seus dados. Todo valor da resposta vem do banco, e o app confere."
+            :description="`O ${page.props.ia.nome} responde consultando os seus dados. Todo valor da resposta vem do banco, e o app confere.`"
         />
 
         <div
@@ -48,9 +50,8 @@ const sugestoes = [
         >
             <TriangleAlert class="size-5 shrink-0 text-amber-600" />
             <p>
-                O assistente está desligado. Para ligar, coloque a chave da API
-                da Anthropic em <code>ANTHROPIC_API_KEY</code> no
-                <code>.env</code>.
+                O assistente está desligado. Para ligar, coloque
+                {{ page.props.ia.chaveQueFalta }} no <code>.env</code>.
             </p>
         </div>
 

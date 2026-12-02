@@ -32,7 +32,8 @@ class AssistenteTest extends TestCase
 
         $this->actingAs(User::factory()->create());
         $this->travelTo('2026-11-15 10:00:00');
-        config(['assistente.chave' => 'chave-de-teste']);
+        // Testes do Claude: o provedor fica explícito, independente do .env.
+        config(['assistente.provedor' => 'claude', 'assistente.chave' => 'chave-de-teste']);
 
         $this->http = new ClienteHttpFalso;
         $this->app->bind(Client::class, fn () => new Client(

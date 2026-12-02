@@ -6,7 +6,7 @@ use App\Relatorios\Comparacao;
 use Carbon\CarbonImmutable;
 
 /**
- * Como os números saem para o Claude: já formatados, prontos para repetir. O modelo recebe
+ * Como os números saem para o modelo: já formatados, prontos para repetir. O modelo recebe
  * "R$ 1.234,56", e não 123456 centavos, para não ter conta nenhuma a fazer, nem a de dividir
  * por cem. A conferência da resposta procura exatamente estes textos.
  */

@@ -3,6 +3,9 @@
 namespace App\Providers;
 
 use Anthropic\Client;
+use App\Assistente\Claude;
+use App\Assistente\Gemini;
+use App\Assistente\ModeloDeIa;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +25,11 @@ class AppServiceProvider extends ServiceProvider
             apiKey: (string) config('assistente.chave'),
             requestOptions: ['timeout' => (float) config()->integer('assistente.timeout'), 'maxRetries' => 2],
         ));
+
+        // Quem responde o assistente e escreve a análise: o provedor do .env (IA_PROVEDOR).
+        $this->app->bind(ModeloDeIa::class, fn ($app) => config('assistente.provedor') === 'gemini'
+            ? $app->make(Gemini::class)
+            : $app->make(Claude::class));
     }
 
     /**

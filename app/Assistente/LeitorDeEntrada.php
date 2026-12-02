@@ -7,7 +7,7 @@ use App\Support\Texto;
 use Carbon\CarbonImmutable;
 
 /**
- * Lê e valida o que o Claude mandou para uma ferramenta. A entrada é do modelo, não do código:
+ * Lê e valida o que o modelo mandou para uma ferramenta. A entrada é do modelo, não do código:
  * chega com o tipo errado, a data impossível ou a categoria com outro nome, e cada caso vira
  * uma mensagem que ele entende e corrige.
  */

@@ -11,7 +11,7 @@ use App\Assistente\Ferramentas\TotalNoPeriodo;
 use Throwable;
 
 /**
- * As ferramentas que o Claude pode pedir, e quem as executa. Toda resposta volta como texto
+ * As ferramentas que o modelo pode pedir, e quem as executa. Toda resposta volta como texto
  * JSON; erro volta marcado como erro, para o modelo corrigir a chamada em vez de inventar.
  */
 final class CaixaDeFerramentas

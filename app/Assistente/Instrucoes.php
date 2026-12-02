@@ -5,7 +5,7 @@ namespace App\Assistente;
 use Carbon\CarbonImmutable;
 
 /**
- * As instruções fixas do Claude. Nada aqui muda de uma pergunta para outra (a data vai junto
+ * As instruções fixas do modelo. Nada aqui muda de uma pergunta para outra (a data vai junto
  * com cada pergunta): o texto igual é o que deixa o cache do prompt funcionar e o histórico da
  * conversa válido para a API.
  */

@@ -3,7 +3,7 @@
 namespace App\Assistente;
 
 /**
- * O que vai sendo juntado enquanto o Claude consulta: as consultas, os valores que elas
+ * O que vai sendo juntado enquanto o modelo consulta: as consultas, os valores que elas
  * devolveram e quanto as chamadas custaram.
  */
 final class RespostaEmAndamento
