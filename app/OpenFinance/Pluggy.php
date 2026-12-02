@@ -113,7 +113,7 @@ final class Pluggy
         } while ($cursor !== null && ++$paginas < 100);
 
         if ($conta->cartao) {
-            $lidas = $this->semPagamentoEmDobro($lidas);
+            $lidas = $this->semParcelaRepetida($this->semPagamentoEmDobro($lidas));
         }
 
         $transacoes = array_map(fn (array $transacao) => $this->transacao($transacao, $conta), $lidas);
@@ -169,10 +169,11 @@ final class Pluggy
         // O tipo diz a direção nos dois casos. Pelo sinal não dá: no cartão, compra vem positiva
         // (aumenta a fatura) e pagamento negativo, o contrário da conta corrente. Sem o tipo, fica
         // a regra do sinal de cada um.
-        // Pagamento de fatura sempre abate a fatura, mesmo quando o banco o manda como DEBIT
-        // (o Carrefour manda o "PAGAMENTO PIX" assim).
+        // Pagamento de fatura e desconto sempre abatem a fatura, mesmo quando o banco os manda como
+        // DEBIT (o Carrefour manda o "PAGAMENTO PIX" e o "Desconto Exclusivo Cartão" assim; a fatura
+        // só fecha com o desconto abatendo).
         $saida = match (true) {
-            $conta->cartao && $this->pagamento($transacao) => false,
+            $conta->cartao && ($this->pagamento($transacao) || $this->desconto($transacao)) => false,
             ($transacao['type'] ?? null) === 'DEBIT' => true,
             ($transacao['type'] ?? null) === 'CREDIT' => false,
             default => $conta->cartao ? $valor > 0 : $valor < 0,
@@ -220,11 +221,57 @@ final class Pluggy
     }
 
     /**
+     * O Carrefour às vezes manda a mesma parcela duas vezes: uma no mês dela e outra, pendente para
+     * sempre, com a data da compra (a compra de 3x vira 5 lançamentos, 3 deles no dia da compra).
+     * Mesma compra, mesma parcela e mesmo valor é uma parcela só; fica a que está no mês dela.
+     *
+     * @param  list<array<mixed>>  $transacoes
+     * @return list<array<mixed>>
+     */
+    private function semParcelaRepetida(array $transacoes): array
+    {
+        $chaves = [];    // índice => parcela (só das parceladas)
+        $escolhida = []; // parcela => índice da transação que fica
+
+        foreach ($transacoes as $i => $t) {
+            $meta = is_array($t['creditCardMetadata'] ?? null) ? $t['creditCardMetadata'] : [];
+            $parcela = (int) ($meta['installmentNumber'] ?? 0);
+            $total = (int) ($meta['totalInstallments'] ?? 0);
+            $compra = is_string($meta['purchaseDate'] ?? null) ? substr($meta['purchaseDate'], 0, 10) : '';
+
+            if ($parcela < 1 || $total < 2 || $compra === '') {
+                continue;
+            }
+
+            $chave = implode('|', [$this->descricao($t), $compra, $parcela, $total, $this->valorEmCentavos($t)]);
+            $chaves[$i] = $chave;
+
+            if (! isset($escolhida[$chave]) || substr($this->texto($t, 'date'), 0, 10) !== $compra) {
+                $escolhida[$chave] = $i;
+            }
+        }
+
+        return array_values(array_filter(
+            $transacoes,
+            fn (int $i) => ! isset($chaves[$i]) || $escolhida[$chaves[$i]] === $i,
+            ARRAY_FILTER_USE_KEY,
+        ));
+    }
+
+    /**
      * @param  array<mixed>  $transacao
      */
     private function pagamento(array $transacao): bool
     {
         return str_starts_with(Texto::normalizar($this->descricao($transacao)), 'PAGAMENTO');
+    }
+
+    /**
+     * @param  array<mixed>  $transacao
+     */
+    private function desconto(array $transacao): bool
+    {
+        return str_starts_with(Texto::normalizar($this->descricao($transacao)), 'DESCONTO');
     }
 
     /**
