@@ -13,7 +13,7 @@ class CategoriaPadraoSeeder extends Seeder
 {
     public const DESPESAS = ['Moradia', 'Mercado', 'Alimentação fora', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Assinaturas', 'Compras', 'Impostos e taxas', 'Juros e encargos', 'Outras despesas'];
 
-    public const RECEITAS = ['Salário', 'Renda extra', 'Rendimentos', 'Reembolso', 'Outras receitas'];
+    public const RECEITAS = ['Salário', '13º salário', 'Renda extra', 'Rendimentos', 'Reembolso', 'Outras receitas'];
 
     public const TRANSFERENCIAS = ['Transferência entre contas'];
 

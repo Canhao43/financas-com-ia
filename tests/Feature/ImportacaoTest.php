@@ -296,6 +296,71 @@ class ImportacaoTest extends TestCase
         );
     }
 
+    /**
+     * @param  list<array{0: string, 1: string, 2: string, 3?: string|null}>  $transacoes
+     * @return array<string, string|null> FITID => nome da categoria
+     */
+    private function importarSalarios(array $transacoes): array
+    {
+        $this->travelTo('2026-12-31 10:00:00');
+        $salario = Categoria::factory()->receita()->create(['nome' => 'Salário']);
+        Regra::query()->create(['texto' => 'CREDITO DE SALARIO', 'categoria_id' => $salario->id]);
+        $this->importar($transacoes);
+
+        return Lancamento::query()->with('categoria')->orderBy('id_externo')->get()
+            ->mapWithKeys(fn (Lancamento $l) => [$l->id_externo => $l->categoria?->nome])->all();
+    }
+
+    public function test_salario_de_01_a_20_de_dezembro_e_13(): void
+    {
+        Categoria::factory()->receita()->create(['nome' => '13º salário']);
+
+        // Fora de ordem de propósito: o 13º de 01/12 depende do salário de 30/11, que vem depois no arquivo.
+        $this->assertSame([
+            'F1' => '13º salário', // 1ª parcela, um dia depois do salário de novembro
+            'F2' => 'Salário',     // salário de novembro
+            'F3' => '13º salário', // 2ª parcela
+            'F4' => 'Salário',     // salário de dezembro
+            'F5' => 'Salário',     // salário de outro mês
+        ], $this->importarSalarios([
+            ['2026-12-01', '2115.46', 'CREDITO DE SALARIO CNPJ 1', 'F1'],
+            ['2026-11-30', '3580.77', 'CREDITO DE SALARIO CNPJ 1', 'F2'],
+            ['2026-12-18', '1395.66', 'CREDITO DE SALARIO CNPJ 1', 'F3'],
+            ['2026-12-29', '3600.00', 'CREDITO DE SALARIO CNPJ 1', 'F4'],
+            ['2026-10-01', '3500.00', 'CREDITO DE SALARIO CNPJ 1', 'F5'],
+        ]));
+    }
+
+    public function test_salario_de_novembro_pago_no_comeco_de_dezembro_continua_salario(): void
+    {
+        Categoria::factory()->receita()->create(['nome' => '13º salário']);
+
+        $this->assertSame([
+            'F1' => 'Salário',     // nenhum salário nos 10 dias antes: é o de novembro, atrasado
+            'F2' => '13º salário', // depois do dia 5 a exceção não vale
+            'F3' => 'Salário',     // salário de outubro, 31 dias antes
+        ], $this->importarSalarios([
+            ['2026-12-05', '3580.77', 'CREDITO DE SALARIO CNPJ 1', 'F1'],
+            ['2026-12-06', '2115.46', 'CREDITO DE SALARIO CNPJ 1', 'F2'],
+            ['2026-11-04', '3500.00', 'CREDITO DE SALARIO CNPJ 1', 'F3'],
+        ]));
+    }
+
+    public function test_a_previa_ja_mostra_o_13(): void
+    {
+        $salario = Categoria::factory()->receita()->create(['nome' => 'Salário']);
+        Categoria::factory()->receita()->create(['nome' => '13º salário']);
+        Regra::query()->create(['texto' => 'CREDITO DE SALARIO', 'categoria_id' => $salario->id]);
+
+        $this->get(route('importacoes.show', $this->enviar([['2026-12-18', '1395.66', 'CREDITO DE SALARIO CNPJ 1', 'F1']])))
+            ->assertInertia(fn (Assert $page) => $page->where('linhas.0.categoria', '13º salário'));
+    }
+
+    public function test_sem_a_categoria_13_o_salario_de_dezembro_continua_salario(): void
+    {
+        $this->assertSame(['F1' => 'Salário'], $this->importarSalarios([['2026-12-18', '1395.66', 'CREDITO DE SALARIO CNPJ 1', 'F1']]));
+    }
+
     public function test_parecido_so_com_o_mesmo_valor_dentro_da_janela_e_o_mais_perto(): void
     {
         Lancamento::factory()->for($this->conta)->saida(1000)->create(['data' => '2026-10-06']); // 4 dias: fora

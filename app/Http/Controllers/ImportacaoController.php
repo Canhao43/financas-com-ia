@@ -106,7 +106,7 @@ class ImportacaoController extends Controller
                 'valor' => $item->linha->valor,
                 'situacao' => $item->situacao->value,
                 // A categoria que as regras dão se a linha for importada como nova.
-                'categoria' => $categorizador->categoriaPara($item->linha->descricao, $item->linha->valor)?->nome,
+                'categoria' => $categorizador->categoriaPara($item->linha->descricao, $item->linha->valor, $conta->id, $item->linha->data)?->nome,
                 'parecidoCom' => $item->parecidoCom === null ? null : $this->lancamento($item->parecidoCom),
             ], $conciliador->classificar($conta, $importacao->linhasDoExtrato())),
         ]);

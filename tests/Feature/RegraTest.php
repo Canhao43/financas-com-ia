@@ -136,6 +136,23 @@ class RegraTest extends TestCase
         $this->assertNull($semRegra->refresh()->categoria_id);
     }
 
+    public function test_aplicar_separa_o_13_do_salario_pela_data(): void
+    {
+        $salario = Categoria::factory()->receita()->create(['nome' => 'Salário']);
+        $decimo = Categoria::factory()->receita()->create(['nome' => '13º salário']);
+        $this->regra('CREDITO DE SALARIO', $salario);
+
+        $dezembro = Lancamento::factory()->entrada(139566)->create(['data' => '2026-12-18', 'descricao' => 'CREDITO DE SALARIO', 'categoria_id' => null]);
+        $novembro = Lancamento::factory()->entrada(358077)->create(['data' => '2026-11-30', 'descricao' => 'CREDITO DE SALARIO', 'categoria_id' => null]);
+
+        $this->post(route('regras.aplicar'));
+
+        $this->assertSame($decimo->id, $dezembro->refresh()->categoria_id);
+        $this->assertSame($salario->id, $novembro->refresh()->categoria_id);
+        // Sem conta e data, a regra é só a de texto.
+        $this->assertSame('Salário', $this->categoriaPara('CREDITO DE SALARIO', 139566));
+    }
+
     public function test_excluir_a_categoria_leva_as_regras_dela(): void
     {
         $categoria = Categoria::factory()->create();
