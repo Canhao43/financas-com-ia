@@ -79,7 +79,7 @@ class RegraController extends Controller
 
         Lancamento::query()->whereNull('categoria_id')->chunkById(500, function (Collection $lancamentos) use ($categorizador, &$categorizados) {
             foreach ($lancamentos as $lancamento) {
-                $categoria = $categorizador->categoriaPara($lancamento->descricao, $lancamento->valor);
+                $categoria = $categorizador->categoriaPara($lancamento->descricao, $lancamento->valor, $lancamento->conta_id, $lancamento->data);
 
                 if ($categoria !== null) {
                     $lancamento->update(['categoria_id' => $categoria->id]);

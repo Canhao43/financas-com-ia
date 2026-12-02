@@ -30,6 +30,7 @@ O próprio registro é testado (`tests/Unit/RegistroDeDecisoesTest.php`): toda d
 | [0022](0022-gemini-como-segundo-provedor.md)             | Gemini como segundo provedor, escolhido no `.env`                      | M8           |
 | [0023](0023-reembolso-abate-o-gasto.md)                  | O reembolso abate o gasto, no mês do gasto                             | M8           |
 | [0024](0024-quem-me-deve.md)                             | Quem me deve: partes no gasto, baixa pelo reembolso                    | M8           |
+| [0025](0025-13-salario-pela-data.md)                     | O 13º se separa do salário pela data                                   | M8           |
 
 ## Quando escrever uma decisão nova
 

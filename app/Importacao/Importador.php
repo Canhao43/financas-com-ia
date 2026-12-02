@@ -70,7 +70,11 @@ final class Importador
             $contagem = ['importados' => 0, 'vinculados' => 0, 'ja_existiam' => 0, 'ignorados' => 0];
 
             // Classifica de novo em vez de confiar na prévia: a conta pode ter mudado desde que ela foi gerada.
-            foreach ($this->conciliador->classificar($importacao->conta, $importacao->linhasDoExtrato()) as $item) {
+            $itens = $this->conciliador->classificar($importacao->conta, $importacao->linhasDoExtrato());
+            // Grava na ordem das datas: o 13º olha o salário dos dias anteriores, que pode vir no mesmo arquivo.
+            usort($itens, fn (Classificacao $a, Classificacao $b) => $a->linha->data <=> $b->linha->data);
+
+            foreach ($itens as $item) {
                 $decisao = $decisoes[$item->indice] ?? null;
 
                 if ($item->situacao === SituacaoDaLinha::JaExiste) {
@@ -111,7 +115,7 @@ final class Importador
         (new Lancamento([
             'conta_id' => $importacao->conta_id,
             // O vinculado fica com a categoria que a pessoa escolheu; só o criado aqui passa pelas regras.
-            'categoria_id' => $this->categorizador->categoriaPara($linha->descricao, $linha->valor)?->id,
+            'categoria_id' => $this->categorizador->categoriaPara($linha->descricao, $linha->valor, $importacao->conta_id, $linha->data)?->id,
             'data' => $linha->data->toDateString(),
             'descricao' => $linha->descricao,
             'valor' => $linha->valor,
