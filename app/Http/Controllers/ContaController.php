@@ -25,6 +25,8 @@ class ContaController extends Controller
                     'tipo' => $conta->tipo->rotulo(),
                     'arquivada' => $conta->arquivada,
                     'saldo' => $conta->saldoAtual(),
+                    'cofrinhos' => $conta->cofrinhos,
+                    'cofrinhosEm' => $conta->cofrinhos_em?->format('d/m/Y'),
                 ]),
         ]);
     }

@@ -40,6 +40,21 @@ class ContaTest extends TestCase
                 ->where('contas.2.arquivada', true));
     }
 
+    public function test_os_cofrinhos_aparecem_ao_lado_do_saldo_sem_entrar_nele(): void
+    {
+        $banco = Conta::factory()->create(['nome' => 'A banco', 'saldo_inicial' => 10000]);
+        $banco->forceFill(['cofrinhos' => 63713, 'cofrinhos_em' => '2026-12-02 10:00:00'])->save();
+        Conta::factory()->create(['nome' => 'B cartão']);
+
+        $this->get(route('contas.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('contas.0.saldo', 10000)
+                ->where('contas.0.cofrinhos', 63713)
+                ->where('contas.0.cofrinhosEm', '02/12/2026')
+                // Sem informação do Open Finance não é zero: é "não sei".
+                ->where('contas.1.cofrinhos', null));
+    }
+
     public function test_cria_conta_com_saldo_inicial_negativo(): void
     {
         $this->post(route('contas.store'), [

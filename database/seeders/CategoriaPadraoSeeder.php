@@ -11,7 +11,7 @@ use Illuminate\Database\Seeder;
  */
 class CategoriaPadraoSeeder extends Seeder
 {
-    public const DESPESAS = ['Moradia', 'Mercado', 'Alimentação fora', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Assinaturas', 'Compras', 'Impostos e taxas', 'Outras despesas'];
+    public const DESPESAS = ['Moradia', 'Mercado', 'Alimentação fora', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Assinaturas', 'Compras', 'Impostos e taxas', 'Juros e encargos', 'Outras despesas'];
 
     public const RECEITAS = ['Salário', 'Renda extra', 'Rendimentos', 'Reembolso', 'Outras receitas'];
 

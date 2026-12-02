@@ -29,6 +29,9 @@ class OpenFinanceTest extends TestCase
     /** @var array<string, list<list<array<string, mixed>>>> conta do Pluggy => páginas de lançamentos */
     private array $paginas = [];
 
+    /** @var list<list<array<string, mixed>>>|null páginas de investimentos da conexão; null = o banco não informa */
+    private ?array $investimentos = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -79,9 +82,21 @@ class OpenFinanceTest extends TestCase
         Http::fake([
             'api.pluggy.ai/auth' => Http::response(['apiKey' => 'chave-temporaria']),
             'api.pluggy.ai/accounts*' => Http::response(['page' => 1, 'total' => 2, 'totalPages' => 1, 'results' => [
-                ['id' => 'pluggy-corrente', 'type' => 'BANK', 'subtype' => 'CHECKING_ACCOUNT', 'name' => 'Conta Corrente', 'marketingName' => null, 'number' => '0001/12345678-9', 'balance' => 4030.10],
-                ['id' => 'pluggy-cartao', 'type' => 'CREDIT', 'subtype' => 'CREDIT_CARD', 'name' => 'Cartão de crédito', 'marketingName' => 'Nubank Ultravioleta', 'number' => '1234', 'balance' => 900.00],
+                ['id' => 'pluggy-corrente', 'itemId' => 'item-1', 'type' => 'BANK', 'subtype' => 'CHECKING_ACCOUNT', 'name' => 'Conta Corrente', 'marketingName' => null, 'number' => '0001/12345678-9', 'balance' => 4030.10],
+                ['id' => 'pluggy-cartao', 'itemId' => 'item-1', 'type' => 'CREDIT', 'subtype' => 'CREDIT_CARD', 'name' => 'Cartão de crédito', 'marketingName' => 'Nubank Ultravioleta', 'number' => '1234', 'balance' => 900.00],
             ]]),
+            'api.pluggy.ai/investments*' => function (Request $request) {
+                if ($this->investimentos === null) {
+                    return Http::response(['message' => 'Not found'], 404);
+                }
+                $pagina = (int) $request['page'];
+
+                return Http::response([
+                    'page' => $pagina,
+                    'totalPages' => max(1, count($this->investimentos)),
+                    'results' => $this->investimentos[$pagina - 1] ?? [],
+                ]);
+            },
             'api.pluggy.ai/v2/transactions*' => function (Request $request) {
                 $paginas = $this->paginas[$request['accountId']] ?? [[]];
                 if (isset($request['after']) && ! ctype_digit((string) $request['after'])) {
@@ -177,6 +192,52 @@ class OpenFinanceTest extends TestCase
 
         $this->assertSame(['PAGAMENTO PIX' => 70000], $this->valores($this->cartao));
         $this->assertSame(1, $this->cartao->lancamentos()->count());
+    }
+
+    public function test_os_cofrinhos_do_banco_vao_para_a_conta_e_nao_para_o_cartao(): void
+    {
+        $this->investimentos = [
+            [
+                ['id' => 'i1', 'type' => 'FIXED_INCOME', 'subtype' => 'CDB', 'name' => 'Cofrinho viagem', 'balance' => 129.28],
+                // Cofrinho resgatado continua na lista, zerado.
+                ['id' => 'i2', 'type' => 'FIXED_INCOME', 'subtype' => 'CDB', 'name' => 'Cofrinho antigo', 'balance' => 0],
+            ],
+            [['id' => 'i3', 'type' => 'MUTUAL_FUND', 'subtype' => 'FIXED_INCOME_FUND', 'name' => 'Reserva', 'balance' => 1.58]],
+        ];
+        $this->pluggyResponde();
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsChoice('Conta Corrente (conta, final 6789) é qual conta do app?', "#{$this->corrente->id} Nubank (Conta corrente)", [
+                "#{$this->cartao->id} Cartão Nubank (Cartão de crédito)", "#{$this->corrente->id} Nubank (Conta corrente)", 'Pular por agora',
+            ])
+            ->expectsChoice('Nubank Ultravioleta (cartão, final 1234) é qual conta do app?', "#{$this->cartao->id} Cartão Nubank (Cartão de crédito)", [
+                "#{$this->cartao->id} Cartão Nubank (Cartão de crédito)", 'Pular por agora',
+            ])
+            ->expectsOutputToContain('Nubank: R$ 130,86 nos cofrinhos.')
+            ->assertSuccessful();
+
+        $this->assertSame(13086, $this->corrente->refresh()->cofrinhos);
+        $this->assertSame('2026-12-02 10:00:00', $this->corrente->cofrinhos_em?->toDateTimeString());
+        // Fora do saldo: o saldo continua sendo o inicial mais os lançamentos.
+        $this->assertSame((int) $this->corrente->lancamentos()->sum('valor'), $this->corrente->saldoAtual());
+        $this->assertNull($this->cartao->refresh()->cofrinhos);
+        // Uma vez por conexão, seguindo as páginas.
+        $this->assertCount(2, Http::recorded(fn (Request $request) => str_contains($request->url(), '/investments')));
+    }
+
+    public function test_sem_os_cofrinhos_os_lancamentos_entram_mesmo_assim(): void
+    {
+        $this->corrente->forceFill(['pluggy_conta_id' => 'pluggy-corrente', 'cofrinhos' => 5000])->save();
+        $this->cartao->forceFill(['pluggy_conta_id' => 'pluggy-cartao'])->save();
+        $this->investimentos = null;
+        $this->pluggyResponde();
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsOutputToContain('Nubank: os cofrinhos ficaram como estavam.')
+            ->assertSuccessful();
+
+        $this->assertSame(5000, $this->corrente->refresh()->cofrinhos);
+        $this->assertCount(3, $this->valores($this->corrente));
     }
 
     public function test_a_data_so_dia_nao_vira_o_dia_anterior_e_a_com_hora_vira_o_dia_de_sao_paulo(): void

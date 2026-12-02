@@ -20,6 +20,7 @@ Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que p
 - **Data:** meia-noite UTC em ponto é "só o dia" e fica como veio. Com hora de verdade, converte para São Paulo (a compra das 22h já é o dia seguinte em UTC).
 - **Janela:** da segunda vez em diante, a partir de 10 dias antes do fim da última sincronização; na primeira, 90 dias ou o `--desde`. O que vier repetido a deduplicação reconhece.
 - **Valor:** a API manda número JSON, que o PHP lê como float; vira centavos com `round` logo na entrada, exato para qualquer valor de duas casas, e daí em diante é só inteiro.
+- **Cofrinhos ao lado do saldo, não dentro.** A cada sincronização, a soma dos investimentos da conexão (`/investments`: CDB, RDB, caixinhas, fundo de reserva) fica na primeira conta (não cartão) vinculada daquele banco (`contas.cofrinhos`, com a data em `cofrinhos_em`) e aparece na tela de Contas. Não entra no saldo: o dinheiro que entra e sai deles já aparece como transferência. Se o banco não informar, os lançamentos entram mesmo assim e os cofrinhos ficam como estavam.
 - **Saldo para conferir só na conta corrente.** O saldo do cartão é a fatura, que não é o saldo da conta no app.
 
 ## Alternativas descartadas
@@ -28,6 +29,7 @@ Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que p
 - **Raspar o internet banking.** Frágil, contra os termos dos bancos, e pede a senha do banco no app.
 - **Prévia a cada sincronização.** Atrito em toda sincronização para decidir o que o padrão já decide; o desfazer cobre o erro.
 - **Sincronizar sozinho, com agendamento.** Exigiria algo ligado o tempo todo; o comando roda quando a pessoa quiser (ou pelo Agendador de Tarefas do Windows).
+- **Cofrinho como conta do app, com lançamentos.** O Open Finance dá o saldo de cada investimento, não um extrato que bata com as transferências; e um banco tem dezenas deles (um por aplicação), a maioria zerada.
 - **Criar a conta do app a partir do Open Finance.** O saldo inicial certo só a pessoa sabe.
 - **O sinal pelo valor.** Erraria todo lançamento de cartão.
 - **Pendente no cartão só da fatura aberta.** Os pendentes antigos do Carrefour nunca viram lançados; ficariam de fora para sempre.
@@ -48,6 +50,9 @@ Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que p
 - `OpenFinanceTest::test_vincula_as_contas_e_importa_com_o_sinal_do_app`
 - `OpenFinanceTest::test_no_cartao_o_pendente_entra_e_o_pagamento_nao_conta_em_dobro`
 - `OpenFinanceTest::test_o_pagamento_pendente_nao_duplica_quando_a_fatura_fecha`
+- `OpenFinanceTest::test_os_cofrinhos_do_banco_vao_para_a_conta_e_nao_para_o_cartao`
+- `OpenFinanceTest::test_sem_os_cofrinhos_os_lancamentos_entram_mesmo_assim`
+- `ContaTest::test_os_cofrinhos_aparecem_ao_lado_do_saldo_sem_entrar_nele`
 - `OpenFinanceTest::test_a_data_so_dia_nao_vira_o_dia_anterior_e_a_com_hora_vira_o_dia_de_sao_paulo`
 - `OpenFinanceTest::test_cada_conta_vira_uma_importacao_e_so_a_corrente_leva_o_saldo_para_conferir`
 - `OpenFinanceTest::test_de_novo_nao_duplica_e_busca_a_partir_do_fim_da_ultima_menos_a_margem`

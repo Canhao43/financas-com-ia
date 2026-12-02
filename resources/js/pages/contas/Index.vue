@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import { Plus } from '@lucide/vue';
+import { PiggyBank, Plus } from '@lucide/vue';
+import { computed } from 'vue';
 import Heading from '@/components/Heading.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,15 +19,31 @@ defineOptions({
     },
 });
 
-defineProps<{
+const props = defineProps<{
     contas: {
         id: number;
         nome: string;
         tipo: string;
         arquivada: boolean;
         saldo: number;
+        cofrinhos: number | null;
+        cofrinhosEm: string | null;
     }[];
 }>();
+
+// Os cofrinhos vêm do Open Finance e ficam fora do saldo: o dinheiro que entra e sai deles já
+// aparece como transferência.
+const comCofrinhos = computed(() =>
+    props.contas.filter(
+        (conta) => !conta.arquivada && conta.cofrinhos !== null,
+    ),
+);
+const totalNosCofrinhos = computed(() =>
+    comCofrinhos.value.reduce(
+        (total, conta) => total + (conta.cofrinhos ?? 0),
+        0,
+    ),
+);
 </script>
 
 <template>
@@ -42,6 +59,25 @@ defineProps<{
             <Button as-child>
                 <Link :href="create()"><Plus />Nova</Link>
             </Button>
+        </div>
+
+        <div
+            v-if="comCofrinhos.length"
+            class="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
+        >
+            <div class="flex min-w-0 items-center gap-3">
+                <PiggyBank class="size-5 shrink-0 text-muted-foreground" />
+                <div class="min-w-0">
+                    <p class="font-medium">Nos cofrinhos</p>
+                    <p class="text-sm text-muted-foreground">
+                        CDB, RDB e caixinhas dos bancos, pelo Open Finance. Fora
+                        do saldo das contas.
+                    </p>
+                </div>
+            </div>
+            <span class="shrink-0 font-medium tabular-nums">
+                {{ formatarReais(totalNosCofrinhos) }}
+            </span>
         </div>
 
         <div
@@ -66,12 +102,21 @@ defineProps<{
                         {{ conta.tipo }}
                     </p>
                 </div>
-                <span
-                    class="shrink-0 font-medium tabular-nums"
-                    :class="corDoValor(conta.saldo)"
-                >
-                    {{ formatarReais(conta.saldo) }}
-                </span>
+                <div class="shrink-0 text-right">
+                    <p
+                        class="font-medium tabular-nums"
+                        :class="corDoValor(conta.saldo)"
+                    >
+                        {{ formatarReais(conta.saldo) }}
+                    </p>
+                    <p
+                        v-if="conta.cofrinhos !== null"
+                        class="text-sm text-muted-foreground tabular-nums"
+                        :title="`Atualizado em ${conta.cofrinhosEm}`"
+                    >
+                        + {{ formatarReais(conta.cofrinhos) }} nos cofrinhos
+                    </p>
+                </div>
             </Link>
         </div>
         <p

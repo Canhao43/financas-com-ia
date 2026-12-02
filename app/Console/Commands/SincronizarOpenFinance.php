@@ -46,6 +46,9 @@ class SincronizarOpenFinance extends Command
             return self::FAILURE;
         }
 
+        // Cada conexão é um banco: os cofrinhos dele vão para a primeira conta (não cartão) vinculada.
+        $itensComCofrinhos = [];
+
         try {
             foreach ($pluggy->contas() as $daApi) {
                 $conta = Conta::query()->where('pluggy_conta_id', $daApi->id)->first() ?? $this->vincular($daApi);
@@ -54,6 +57,11 @@ class SincronizarOpenFinance extends Command
                     $this->line("{$conta->nome}: arquivada, ficou de fora.");
                 } elseif ($conta !== null) {
                     $this->sincronizar($pluggy, $importador, $daApi, $conta, $desde);
+
+                    if (! $daApi->cartao && $daApi->item !== null && ! in_array($daApi->item, $itensComCofrinhos, true)) {
+                        $itensComCofrinhos[] = $daApi->item;
+                        $this->cofrinhos($pluggy, $daApi->item, $conta);
+                    }
                 }
             }
         } catch (FalhaNoPluggy $erro) {
@@ -104,6 +112,24 @@ class SincronizarOpenFinance extends Command
             '%s: %d novo(s), %d vinculado(s) a lançamento manual, %d já estava(m) no app.',
             $conta->nome, $importacao->importados, $importacao->vinculados, $importacao->ja_existiam,
         ));
+    }
+
+    /**
+     * O que está guardado nos cofrinhos do banco. Fica ao lado do saldo, não dentro dele. Se o
+     * banco não informar, a sincronização dos lançamentos não para por isso.
+     */
+    private function cofrinhos(Pluggy $pluggy, string $item, Conta $conta): void
+    {
+        try {
+            $total = $pluggy->cofrinhos($item);
+        } catch (FalhaNoPluggy $erro) {
+            $this->warn("{$conta->nome}: os cofrinhos ficaram como estavam. {$erro->getMessage()}");
+
+            return;
+        }
+
+        $conta->forceFill(['cofrinhos' => $total, 'cofrinhos_em' => now()])->save();
+        $this->line(sprintf('%s: R$ %s nos cofrinhos.', $conta->nome, number_format($total / 100, 2, ',', '.')));
     }
 
     /**
