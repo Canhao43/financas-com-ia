@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Form, Head, Link } from '@inertiajs/vue3';
+import { Plus, X } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import LancamentoController from '@/actions/App/Http/Controllers/LancamentoController';
 import ConfirmDelete from '@/components/ConfirmDelete.vue';
@@ -14,6 +15,7 @@ import { formatarData } from '@/lib/datas';
 import { formatarReais } from '@/lib/dinheiro';
 import { create as novaConta } from '@/routes/contas';
 import { index } from '@/routes/lancamentos';
+import { index as pessoasIndex } from '@/routes/pessoas';
 import type { Direcao, Opcao } from '@/types';
 
 defineOptions({
@@ -38,6 +40,8 @@ const props = defineProps<{
         valor: number;
         categoria: string | null;
     }[];
+    /** Quem divide gastos com você (Quem me deve). */
+    pessoas: Opcao[];
     lancamento: {
         id: number;
         direcao: Direcao;
@@ -47,6 +51,8 @@ const props = defineProps<{
         conta_id: number;
         categoria_id: number | null;
         reembolso_de_id: number | null;
+        pessoa_id: number | null;
+        partes: { pessoa_id: number; valor: string }[];
     } | null;
     padrao: { data: string } | null;
 }>();
@@ -73,6 +79,52 @@ const contaId = ref(
 );
 const categoriaId = ref(String(props.lancamento?.categoria_id ?? ''));
 const reembolsoDeId = ref(String(props.lancamento?.reembolso_de_id ?? ''));
+const pessoaId = ref(String(props.lancamento?.pessoa_id ?? ''));
+const valor = ref(props.lancamento?.valor ?? '');
+
+// Quanto cada pessoa deve do gasto. Zero: foi para ela, sem cobrança.
+const partes = ref(
+    (props.lancamento?.partes ?? []).map((parte) => ({
+        pessoa_id: String(parte.pessoa_id),
+        valor: parte.valor,
+    })),
+);
+
+function adicionarParte() {
+    partes.value.push({ pessoa_id: '', valor: '' });
+}
+
+function removerParte(indice: number) {
+    partes.value.splice(indice, 1);
+}
+
+const centavos = new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+});
+
+/**
+ * Preenche as partes com o valor dividido por igual entre as pessoas e você. Só ajuda a digitar:
+ * quem confere a soma é o servidor.
+ */
+function dividirPorIgual() {
+    const texto = valor.value.trim();
+    const numero = /^\d+\.\d{1,2}$/.test(texto)
+        ? Number(texto)
+        : Number(texto.replaceAll('.', '').replace(',', '.'));
+
+    if (!Number.isFinite(numero) || numero <= 0 || !partes.value.length) {
+        return;
+    }
+
+    const cada = Math.floor(
+        Math.round(numero * 100) / (partes.value.length + 1),
+    );
+
+    partes.value.forEach((parte) => {
+        parte.valor = centavos.format(cada / 100);
+    });
+}
 
 // Transferência serve para as duas direções: sai de uma conta e entra na outra.
 const categoriasDaDirecao = computed(() =>
@@ -137,7 +189,7 @@ watch(direcao, () => {
                         placeholder="0,00"
                         autocomplete="off"
                         required
-                        :default-value="lancamento?.valor"
+                        v-model="valor"
                     />
                     <InputError :message="errors.valor" />
                 </div>
@@ -229,6 +281,114 @@ watch(direcao, () => {
                     mês do gasto, e não conta como receita.
                 </p>
                 <InputError :message="errors.reembolso_de_id" />
+            </div>
+
+            <div
+                v-if="direcao === 'entrada' && reembolsoDeId && pessoas.length"
+                class="grid gap-2"
+            >
+                <Label for="pessoa_id">Quem pagou?</Label>
+                <NativeSelect
+                    id="pessoa_id"
+                    v-model="pessoaId"
+                    name="pessoa_id"
+                >
+                    <option value="">Não sei / ninguém do Quem me deve</option>
+                    <option
+                        v-for="pessoa in pessoas"
+                        :key="pessoa.id"
+                        :value="String(pessoa.id)"
+                    >
+                        {{ pessoa.nome }}
+                    </option>
+                </NativeSelect>
+                <p class="text-sm text-muted-foreground">
+                    Dá baixa na parte dessa pessoa no gasto.
+                </p>
+                <InputError :message="errors.pessoa_id" />
+            </div>
+
+            <div v-if="direcao === 'saida'" class="grid gap-3">
+                <Label>Pago por você para outras pessoas?</Label>
+                <div
+                    v-for="(parte, indice) in partes"
+                    :key="indice"
+                    class="grid gap-1"
+                >
+                    <div class="flex items-center gap-2">
+                        <NativeSelect
+                            v-model="parte.pessoa_id"
+                            :name="`partes[${indice}][pessoa_id]`"
+                            class="flex-1"
+                            aria-label="Pessoa"
+                        >
+                            <option value="" disabled>Pessoa</option>
+                            <option
+                                v-for="pessoa in pessoas"
+                                :key="pessoa.id"
+                                :value="String(pessoa.id)"
+                            >
+                                {{ pessoa.nome }}
+                            </option>
+                        </NativeSelect>
+                        <Input
+                            v-model="parte.valor"
+                            :name="`partes[${indice}][valor]`"
+                            inputmode="decimal"
+                            placeholder="0,00"
+                            class="w-28"
+                            aria-label="Quanto deve"
+                        />
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Tirar"
+                            @click="removerParte(indice)"
+                        >
+                            <X />
+                        </Button>
+                    </div>
+                    <InputError
+                        :message="
+                            errors[`partes.${indice}.pessoa_id`] ??
+                            errors[`partes.${indice}.valor`]
+                        "
+                    />
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                        v-if="pessoas.length"
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        @click="adicionarParte"
+                    >
+                        <Plus />Pessoa
+                    </Button>
+                    <Button
+                        v-if="partes.length"
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        @click="dividirPorIgual"
+                    >
+                        Dividir por igual comigo
+                    </Button>
+                    <Link
+                        v-if="!pessoas.length"
+                        :href="pessoasIndex()"
+                        class="text-sm underline underline-offset-4"
+                    >
+                        Cadastrar pessoas em Quem me deve
+                    </Link>
+                </div>
+                <p class="text-sm text-muted-foreground">
+                    Quanto cada pessoa deve deste gasto. Zero quando foi para
+                    ela, sem cobrança. Quando o PIX dela chegar, ligue-o a este
+                    gasto.
+                </p>
+                <InputError :message="errors.partes" />
             </div>
 
             <div class="flex items-center gap-2">

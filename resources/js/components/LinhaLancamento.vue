@@ -39,6 +39,12 @@ defineProps<{
                 Voltaram {{ formatarReais(lancamento.reembolsado) }} · custo seu
                 {{ formatarReais(lancamento.valor + lancamento.reembolsado) }}
             </p>
+            <p
+                v-if="lancamento.aReceber"
+                class="truncate text-sm text-emerald-600 dark:text-emerald-400"
+            >
+                A receber {{ formatarReais(lancamento.aReceber) }}
+            </p>
         </div>
         <span
             class="shrink-0 font-medium tabular-nums"

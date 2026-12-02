@@ -18,6 +18,8 @@ export type LancamentoDaLista = {
     reembolsoDe?: { descricao: string; data: string } | null;
     /** No gasto: quanto já voltou em reembolsos (centavos). */
     reembolsado?: number;
+    /** No gasto dividido: o que as pessoas ainda devem dele (centavos). */
+    aReceber?: number;
 };
 
 export type LancamentoResumido = {

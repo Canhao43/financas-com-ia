@@ -4,6 +4,7 @@ import {
     ArrowLeftRight,
     ChartColumn,
     FileUp,
+    HandCoins,
     LayoutGrid,
     ListFilter,
     Sparkles,
@@ -27,6 +28,7 @@ import { index as assistente } from '@/routes/assistente';
 import { index as categorias } from '@/routes/categorias';
 import { index as contas } from '@/routes/contas';
 import { index as importacoes } from '@/routes/importacoes';
+import { index as pessoas } from '@/routes/pessoas';
 import { index as regras } from '@/routes/regras';
 import { index as lancamentos } from '@/routes/lancamentos';
 import type { NavItem } from '@/types';
@@ -51,6 +53,11 @@ const mainNavItems: NavItem[] = [
         title: 'Relatórios',
         href: relatorios(),
         icon: ChartColumn,
+    },
+    {
+        title: 'Quem me deve',
+        href: pessoas(),
+        icon: HandCoins,
     },
     {
         title: 'Importações',
