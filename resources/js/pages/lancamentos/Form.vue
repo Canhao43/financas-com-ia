@@ -10,6 +10,8 @@ import NativeSelect from '@/components/NativeSelect.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { formatarData } from '@/lib/datas';
+import { formatarReais } from '@/lib/dinheiro';
 import { create as novaConta } from '@/routes/contas';
 import { index } from '@/routes/lancamentos';
 import type { Direcao, Opcao } from '@/types';
@@ -28,6 +30,14 @@ defineOptions({
 const props = defineProps<{
     contas: Opcao[];
     categorias: (Opcao & { direcoes: Direcao[] })[];
+    /** Saídas que uma entrada pode estar devolvendo, da mais próxima para a mais antiga. */
+    gastos: {
+        id: number;
+        data: string;
+        descricao: string;
+        valor: number;
+        categoria: string | null;
+    }[];
     lancamento: {
         id: number;
         direcao: Direcao;
@@ -36,6 +46,7 @@ const props = defineProps<{
         descricao: string;
         conta_id: number;
         categoria_id: number | null;
+        reembolso_de_id: number | null;
     } | null;
     padrao: { data: string } | null;
 }>();
@@ -61,6 +72,7 @@ const contaId = ref(
     String(props.lancamento?.conta_id ?? props.contas[0]?.id ?? ''),
 );
 const categoriaId = ref(String(props.lancamento?.categoria_id ?? ''));
+const reembolsoDeId = ref(String(props.lancamento?.reembolso_de_id ?? ''));
 
 // Transferência serve para as duas direções: sai de uma conta e entra na outra.
 const categoriasDaDirecao = computed(() =>
@@ -193,6 +205,30 @@ watch(direcao, () => {
                     </NativeSelect>
                     <InputError :message="errors.categoria_id" />
                 </div>
+            </div>
+
+            <div v-if="direcao === 'entrada'" class="grid gap-2">
+                <Label for="reembolso_de_id">É reembolso de um gasto?</Label>
+                <NativeSelect
+                    id="reembolso_de_id"
+                    v-model="reembolsoDeId"
+                    name="reembolso_de_id"
+                >
+                    <option value="">Não</option>
+                    <option
+                        v-for="gasto in gastos"
+                        :key="gasto.id"
+                        :value="String(gasto.id)"
+                    >
+                        {{ formatarData(gasto.data) }} · {{ gasto.descricao }} ·
+                        {{ formatarReais(gasto.valor) }}
+                    </option>
+                </NativeSelect>
+                <p class="text-sm text-muted-foreground">
+                    Quando um amigo paga a parte dele: o valor abate o gasto, no
+                    mês do gasto, e não conta como receita.
+                </p>
+                <InputError :message="errors.reembolso_de_id" />
             </div>
 
             <div class="flex items-center gap-2">

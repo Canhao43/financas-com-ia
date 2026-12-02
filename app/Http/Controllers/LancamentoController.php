@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\TipoCategoria;
 use App\Http\Requests\SalvarLancamentoRequest;
 use App\Models\Categoria;
 use App\Models\Conta;
@@ -26,7 +27,8 @@ class LancamentoController extends Controller
         $semCategoria = $filtro === 'sem';
 
         $lancamentos = Lancamento::query()
-            ->with(['conta:id,nome', 'categoria:id,nome'])
+            ->with(['conta:id,nome', 'categoria:id,nome', 'reembolsoDe:id,descricao,data'])
+            ->withSum('reembolsos', 'valor')
             ->doMes($mes)
             ->when($contaId, fn ($query) => $query->where('conta_id', $contaId))
             ->when($categoria, fn ($query, Categoria $categoria) => $query->where('categoria_id', $categoria->id))
@@ -53,6 +55,12 @@ class LancamentoController extends Controller
                 'valor' => $lancamento->valor,
                 'conta' => $lancamento->conta->nome,
                 'categoria' => $lancamento->categoria?->nome,
+                'reembolsoDe' => $lancamento->reembolsoDe === null ? null : [
+                    'descricao' => $lancamento->reembolsoDe->descricao,
+                    'data' => $lancamento->reembolsoDe->data->toDateString(),
+                ],
+                // Quanto deste gasto já voltou em reembolsos.
+                'reembolsado' => (int) ($lancamento->getAttribute('reembolsos_sum_valor') ?? 0),
             ]),
             // Totais calculados aqui e testados — nunca no front, nunca por IA.
             'totais' => [
@@ -93,6 +101,7 @@ class LancamentoController extends Controller
                 'descricao' => $lancamento->descricao,
                 'conta_id' => $lancamento->conta_id,
                 'categoria_id' => $lancamento->categoria_id,
+                'reembolso_de_id' => $lancamento->reembolso_de_id,
             ],
             'padrao' => null,
         ]);
@@ -118,11 +127,12 @@ class LancamentoController extends Controller
     }
 
     /**
-     * @return array{contas: mixed, categorias: mixed}
+     * @return array{gastos: mixed, contas: mixed, categorias: mixed}
      */
     private function opcoes(?Lancamento $lancamento = null): array
     {
         return [
+            'gastos' => $this->gastosParaReembolso($lancamento),
             // Arquivadas ficam de fora, exceto a do próprio lançamento em edição.
             'contas' => Conta::query()
                 ->where(fn ($query) => $query
@@ -137,5 +147,41 @@ class LancamentoController extends Controller
                     'direcoes' => $categoria->tipo->direcoes(),
                 ]),
         ];
+    }
+
+    /**
+     * Os gastos que este lançamento pode estar devolvendo: saídas dos 60 dias até a data dele (o
+     * amigo paga depois), sem transferência, do mais próximo para o mais antigo. Na edição de um
+     * reembolso, só os gastos que cabem nele; o gasto já ligado sempre aparece.
+     *
+     * @return list<array{id: int, data: string, descricao: string, valor: int, categoria: string|null}>
+     */
+    private function gastosParaReembolso(?Lancamento $lancamento): array
+    {
+        $ate = $lancamento === null ? CarbonImmutable::today() : $lancamento->data;
+
+        $gastos = Lancamento::query()
+            ->with('categoria:id,nome')
+            ->where('valor', '<', 0)
+            ->noPeriodo($ate->subDays(60), $ate)
+            ->whereDoesntHave('categoria', fn ($query) => $query->where('tipo', TipoCategoria::Transferencia))
+            ->when($lancamento?->ehEntrada(), fn ($query) => $query->where('valor', '<=', -($lancamento->valor ?? 0)))
+            ->orderByDesc('data')
+            ->orderByDesc('id')
+            ->limit(200)
+            ->get();
+
+        $ligado = $lancamento?->reembolsoDe;
+        if ($ligado !== null && ! $gastos->contains($ligado)) {
+            $gastos->prepend($ligado->load('categoria:id,nome'));
+        }
+
+        return array_values($gastos->map(fn (Lancamento $gasto) => [
+            'id' => $gasto->id,
+            'data' => $gasto->data->toDateString(),
+            'descricao' => $gasto->descricao,
+            'valor' => $gasto->valor,
+            'categoria' => $gasto->categoria?->nome,
+        ])->all());
     }
 }

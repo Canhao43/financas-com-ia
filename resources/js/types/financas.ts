@@ -14,6 +14,10 @@ export type LancamentoDaLista = {
     valor: number;
     categoria: string | null;
     conta?: string;
+    /** Na entrada que devolve parte de um gasto: qual gasto. */
+    reembolsoDe?: { descricao: string; data: string } | null;
+    /** No gasto: quanto já voltou em reembolsos (centavos). */
+    reembolsado?: number;
 };
 
 export type LancamentoResumido = {

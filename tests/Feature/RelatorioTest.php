@@ -117,6 +117,27 @@ class RelatorioTest extends TestCase
         $this->assertSame([], $relatorio->receitasPorCategoria);
     }
 
+    public function test_reembolso_abate_o_gasto_no_mes_dele_e_nao_conta_como_receita(): void
+    {
+        $lazer = Categoria::factory()->create(['nome' => 'Lazer']);
+        $reembolso = Categoria::factory()->receita()->create(['nome' => 'Reembolso']);
+        $salario = Categoria::factory()->receita()->create(['nome' => 'Salário']);
+        $gasto = Lancamento::factory()->for($this->conta)->create(['valor' => -30000, 'data' => '2026-10-28', 'categoria_id' => $lazer->id]);
+        // O amigo pagou a parte dele só no mês seguinte.
+        Lancamento::factory()->for($this->conta)->create(['valor' => 10000, 'data' => '2026-11-02', 'categoria_id' => $reembolso->id, 'reembolso_de_id' => $gasto->id]);
+        $this->lancar(500000, '2026-11-05', $salario);
+
+        $outubro = $this->relatorio('2026-10');
+        $this->assertSame(-20000, $outubro->despesas->atual);
+        $this->assertSame(0, $outubro->receitas->atual);
+        $this->assertSame([['Lazer', -20000, 0, null, 10000]], $this->resumo($outubro->despesasPorCategoria));
+
+        $novembro = $this->relatorio('2026-11');
+        $this->assertSame(500000, $novembro->receitas->atual);
+        $this->assertSame(0, $novembro->despesas->atual);
+        $this->assertSame([['Salário', 500000, 0, null, 10000]], $this->resumo($novembro->receitasPorCategoria));
+    }
+
     public function test_compara_cada_categoria_com_o_mes_anterior(): void
     {
         $mercado = Categoria::factory()->create(['nome' => 'Mercado']);

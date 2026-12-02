@@ -24,6 +24,21 @@ defineProps<{
                     · {{ lancamento.conta }}
                 </template>
             </p>
+            <p
+                v-if="lancamento.reembolsoDe"
+                class="truncate text-sm text-muted-foreground"
+            >
+                Reembolso de {{ lancamento.reembolsoDe.descricao }} ({{
+                    formatarData(lancamento.reembolsoDe.data)
+                }})
+            </p>
+            <p
+                v-else-if="lancamento.reembolsado"
+                class="truncate text-sm text-muted-foreground"
+            >
+                Voltaram {{ formatarReais(lancamento.reembolsado) }} · custo seu
+                {{ formatarReais(lancamento.valor + lancamento.reembolsado) }}
+            </p>
         </div>
         <span
             class="shrink-0 font-medium tabular-nums"

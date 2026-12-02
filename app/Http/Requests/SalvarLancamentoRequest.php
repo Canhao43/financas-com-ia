@@ -18,7 +18,11 @@ class SalvarLancamentoRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'direcao' => ['required', Rule::in(['entrada', 'saida'])],
+            'direcao' => ['required', Rule::in(['entrada', 'saida']), function (string $atributo, mixed $valor, Closure $falhar) {
+                if ($valor === 'entrada' && $this->lancamentoEditado()?->reembolsos()->exists()) {
+                    $falhar('Este gasto tem reembolso ligado a ele: continua saída. Desfaça o vínculo no reembolso antes.');
+                }
+            }],
             'valor' => ['required', 'string', function (string $atributo, mixed $valor, Closure $falhar) {
                 $centavos = Dinheiro::paraCentavos((string) $valor);
 
@@ -41,6 +45,24 @@ class SalvarLancamentoRequest extends FormRequest
                     fn (TipoCategoria $tipo) => $tipo->value,
                     TipoCategoria::daDirecao((string) $this->input('direcao')),
                 ))],
+            // Só entrada devolve gasto; na saída o campo é ignorado.
+            'reembolso_de_id' => ['exclude_unless:direcao,entrada', 'nullable', 'integer',
+                Rule::exists('lancamentos', 'id')->where(fn (Builder $query) => $query->where('valor', '<', 0)),
+                function (string $atributo, mixed $valor, Closure $falhar) {
+                    $gasto = Lancamento::query()->find((int) $valor);
+                    $editado = $this->lancamentoEditado();
+
+                    if ($gasto === null || $editado?->is($gasto)) {
+                        return;
+                    }
+
+                    $jaVoltou = (int) $gasto->reembolsos()->when($editado, fn ($query, Lancamento $e) => $query->whereKeyNot($e->id))->sum('valor');
+                    $falta = abs($gasto->valor) - $jaVoltou;
+
+                    if ((int) Dinheiro::paraCentavos($this->string('valor')->toString()) > $falta) {
+                        $falhar('O reembolso passa do que falta voltar desse gasto: R$ '.Dinheiro::paraTexto(max(0, $falta)).'.');
+                    }
+                }],
         ];
     }
 
@@ -53,6 +75,7 @@ class SalvarLancamentoRequest extends FormRequest
             'conta_id.exists' => 'Escolha uma conta ativa.',
             'categoria_id.exists' => 'Use categoria de despesa para saídas e de receita para entradas (transferência serve para as duas).',
             'data.date_format' => 'Informe uma data válida.',
+            'reembolso_de_id.exists' => 'Escolha um gasto (uma saída) para este reembolso.',
         ];
     }
 
@@ -69,7 +92,7 @@ class SalvarLancamentoRequest extends FormRequest
     /**
      * Os campos do lançamento, com o valor em centavos e o sinal da direção.
      *
-     * @return array{conta_id: int, categoria_id: int|null, data: string, descricao: string, valor: int}
+     * @return array{conta_id: int, categoria_id: int|null, data: string, descricao: string, valor: int, reembolso_de_id: int|null}
      */
     public function dadosDoLancamento(): array
     {
@@ -81,6 +104,7 @@ class SalvarLancamentoRequest extends FormRequest
             'data' => $this->string('data')->toString(),
             'descricao' => $this->string('descricao')->trim()->toString(),
             'valor' => $this->input('direcao') === 'entrada' ? $centavos : -$centavos,
+            'reembolso_de_id' => $this->input('direcao') === 'entrada' && $this->filled('reembolso_de_id') ? $this->integer('reembolso_de_id') : null,
         ];
     }
 }

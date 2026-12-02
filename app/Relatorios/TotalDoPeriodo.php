@@ -21,17 +21,19 @@ final class TotalDoPeriodo
      */
     public function calcular(CarbonImmutable $de, CarbonImmutable $ate, string $tipo, Categoria|string|null $categoria = null): array
     {
+        // Reembolso de gasto abate a despesa, com a data e a categoria do gasto (como no relatório).
         $consulta = Lancamento::query()
-            ->noPeriodo($de, $ate)
-            ->where('valor', $tipo === 'despesas' ? '<' : '>', 0)
-            ->when($categoria === 'sem', fn (Builder $q) => $q->whereNull('categoria_id'))
-            ->when($categoria instanceof Categoria, fn (Builder $q) => $q->where('categoria_id', $categoria instanceof Categoria ? $categoria->id : null))
-            ->when($categoria === null, fn (Builder $q) => $q->whereDoesntHave('categoria', fn (Builder $c) => $c
-                ->where('tipo', TipoCategoria::Transferencia)));
+            ->comReembolsoNoGasto($de, $ate)
+            ->whereRaw($tipo === 'despesas' ? Lancamento::SAIDA : Lancamento::ENTRADA)
+            ->when($categoria === 'sem', fn (Builder $q) => $q->whereNull('categorias.id'))
+            ->when($categoria instanceof Categoria, fn (Builder $q) => $q->where('categorias.id', $categoria instanceof Categoria ? $categoria->id : null))
+            ->when($categoria === null, fn (Builder $q) => $q->where(fn (Builder $c) => $c
+                ->whereNull('categorias.tipo')
+                ->orWhere('categorias.tipo', '!=', TipoCategoria::Transferencia->value)));
 
         return [
-            'total' => (int) (clone $consulta)->sum('valor'),
-            'quantidade' => (clone $consulta)->count(),
+            'total' => (int) (clone $consulta)->sum('lancamentos.valor'),
+            'quantidade' => (clone $consulta)->count('lancamentos.id'),
         ];
     }
 }

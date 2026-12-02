@@ -28,6 +28,7 @@ O próprio registro é testado (`tests/Unit/RegistroDeDecisoesTest.php`): toda d
 | [0020](0020-analise-do-mes.md)                           | Análise do mês: uma chamada, uma correção e o aviso de desatualizada   | M6           |
 | [0021](0021-open-finance-pelo-meu-pluggy.md)             | Open Finance pelo Meu Pluggy, pela mesma importação do OFX             | M8           |
 | [0022](0022-gemini-como-segundo-provedor.md)             | Gemini como segundo provedor, escolhido no `.env`                      | M8           |
+| [0023](0023-reembolso-abate-o-gasto.md)                  | O reembolso abate o gasto, no mês do gasto                             | M8           |
 
 ## Quando escrever uma decisão nova
 
