@@ -54,6 +54,31 @@ final class Pluggy
     }
 
     /**
+     * Quanto está guardado nos cofrinhos de uma conexão, em centavos: a soma dos investimentos
+     * (CDB, RDB, caixinhas, fundo de reserva) que o banco informa pelo Open Finance. Cofrinho
+     * resgatado continua na lista com saldo zero.
+     *
+     * @throws FalhaNoPluggy
+     */
+    public function cofrinhos(string $item): int
+    {
+        $total = 0;
+        $pagina = 1;
+
+        do {
+            $resposta = $this->get('/investments', ['itemId' => $item, 'page' => $pagina], 'os cofrinhos');
+
+            foreach ($this->lista($resposta['results'] ?? null) as $investimento) {
+                $total += self::centavos($investimento['balance'] ?? 0);
+            }
+
+            $paginas = is_int($resposta['totalPages'] ?? null) ? $resposta['totalPages'] : 1;
+        } while (++$pagina <= min($paginas, 20));
+
+        return $total;
+    }
+
+    /**
      * Os lançamentos de uma conta no período, com o sinal do app: saída negativa, entrada positiva.
      * Na conta, só os já lançados (POSTED): o pendente ainda pode mudar de valor ou sumir. No
      * cartão, o pendente também entra: há banco (o Carrefour) que só marca como lançadas as duas

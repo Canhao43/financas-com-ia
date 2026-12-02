@@ -30,6 +30,8 @@ class Conta extends Model
             'tipo' => TipoConta::class,
             'saldo_inicial' => 'integer',
             'arquivada' => 'boolean',
+            'cofrinhos' => 'integer',
+            'cofrinhos_em' => 'immutable_datetime',
         ];
     }
 

@@ -14,6 +14,8 @@ final readonly class ContaDoPluggy
         public bool $cartao,
         public ?string $final,
         public ?int $saldo,
+        /** A conexão (item) do Meu Pluggy de onde a conta veio: um banco. */
+        public ?string $item = null,
     ) {}
 
     /**
@@ -34,6 +36,7 @@ final readonly class ContaDoPluggy
             // O saldo do cartão é o da fatura, que não é o saldo da conta no app: comparar os dois
             // mostraria uma diferença que não existe.
             saldo: ! $cartao && is_numeric($conta['balance'] ?? null) ? Pluggy::centavos($conta['balance']) : null,
+            item: is_string($conta['itemId'] ?? null) && $conta['itemId'] !== '' ? $conta['itemId'] : null,
         );
     }
 
