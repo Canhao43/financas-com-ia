@@ -20,6 +20,8 @@ declare module '@inertiajs/core' {
             name: string;
             auth: Auth;
             sidebarOpen: boolean;
+            /** Quem responde o assistente e escreve a análise (Claude ou Gemini). */
+            ia: { nome: string; chaveQueFalta: string };
             [key: string]: unknown;
         };
     }

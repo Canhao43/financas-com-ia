@@ -3,7 +3,7 @@
 namespace App\Assistente;
 
 /**
- * Uma consulta que o Claude pode pedir. Toda ferramenta só lê: nenhuma grava, apaga ou envia
+ * Uma consulta que o modelo pode pedir. Toda ferramenta só lê: nenhuma grava, apaga ou envia
  * nada. É o que limita o estrago de um texto malicioso vindo de um extrato importado.
  */
 interface Ferramenta

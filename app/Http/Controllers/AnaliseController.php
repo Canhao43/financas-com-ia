@@ -21,7 +21,7 @@ class AnaliseController extends Controller
 
         if (! $analista->configurado()) {
             throw ValidationException::withMessages([
-                'analise' => 'A análise está desligada: falta a chave da API da Anthropic (ANTHROPIC_API_KEY) no .env.',
+                'analise' => "A análise está desligada: falta {$analista->modelo()->chaveQueFalta()} no .env.",
             ]);
         }
 

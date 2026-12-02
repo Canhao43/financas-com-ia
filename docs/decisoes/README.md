@@ -26,6 +26,8 @@ O próprio registro é testado (`tests/Unit/RegistroDeDecisoesTest.php`): toda d
 | [0018](0018-historico-so-em-texto.md)                    | Histórico da conversa só em texto, e a data dentro da pergunta         | M5           |
 | [0019](0019-ia-testada-sem-chamar-a-api.md)              | A IA testada sem chamar a API                                          | M5 · M6      |
 | [0020](0020-analise-do-mes.md)                           | Análise do mês: uma chamada, uma correção e o aviso de desatualizada   | M6           |
+| [0021](0021-open-finance-pelo-meu-pluggy.md)             | Open Finance pelo Meu Pluggy, pela mesma importação do OFX             | M8           |
+| [0022](0022-gemini-como-segundo-provedor.md)             | Gemini como segundo provedor, escolhido no `.env`                      | M8           |
 
 ## Quando escrever uma decisão nova
 

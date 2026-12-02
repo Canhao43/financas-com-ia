@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Form } from '@inertiajs/vue3';
+import { Form, usePage } from '@inertiajs/vue3';
 import {
     CircleCheck,
     LoaderCircle,
@@ -19,6 +19,8 @@ defineProps<{
     temLancamentos: boolean;
 }>();
 
+const page = usePage();
+
 // "R$" e o número na mesma linha: no celular, a quebra entre os dois deixava "R$" sozinho no
 // fim da linha. Só na tela; o texto gravado e conferido continua o mesmo.
 function semQuebrarValores(texto: string): string {
@@ -36,13 +38,12 @@ function semQuebrarValores(texto: string): string {
             <span
                 v-if="analise?.escritaEm"
                 class="text-xs text-muted-foreground"
-                >escrita pelo Claude em
-                {{ formatarData(analise.escritaEm) }}</span
+                >escrita em {{ formatarData(analise.escritaEm) }}</span
             >
         </div>
 
         <template v-if="analise">
-            <!-- Texto simples: o que vem do Claude nunca vira HTML. -->
+            <!-- Texto simples: o que vem do modelo nunca vira HTML. -->
             <p class="text-sm leading-relaxed">
                 {{ semQuebrarValores(analise.resumo) }}
             </p>
@@ -91,8 +92,8 @@ function semQuebrarValores(texto: string): string {
             </p>
         </template>
         <p v-else class="text-sm text-muted-foreground">
-            O Claude resume o mês em poucas frases, só com os números desta
-            página, e o app confere cada valor que ele citar.
+            O {{ page.props.ia.nome }} resume o mês em poucas frases, só com os
+            números desta página, e o app confere cada valor que ele citar.
         </p>
 
         <Form
@@ -121,11 +122,11 @@ function semQuebrarValores(texto: string): string {
                 }}
             </Button>
             <p v-if="processing" class="text-xs text-muted-foreground">
-                O Claude está lendo os números do mês. Pode levar até um minuto.
+                O {{ page.props.ia.nome }} está lendo os números do mês. Pode
+                levar até um minuto.
             </p>
             <p v-else-if="!ligada" class="text-xs text-muted-foreground">
-                Desligada: falta a chave da API da Anthropic (ANTHROPIC_API_KEY)
-                no .env.
+                Desligada: falta {{ page.props.ia.chaveQueFalta }} no .env.
             </p>
             <InputError :message="errors.analise ?? errors.mes" />
         </Form>

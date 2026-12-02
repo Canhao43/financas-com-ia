@@ -88,7 +88,7 @@ class AssistenteController extends Controller
     {
         if (! $assistente->configurado()) {
             throw ValidationException::withMessages([
-                'pergunta' => 'O assistente está desligado: falta a chave da API da Anthropic (ANTHROPIC_API_KEY) no .env.',
+                'pergunta' => "O assistente está desligado: falta {$assistente->modelo()->chaveQueFalta()} no .env.",
             ]);
         }
     }

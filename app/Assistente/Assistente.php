@@ -2,136 +2,96 @@
 
 namespace App\Assistente;
 
-use Anthropic\Beta\Messages\BetaMessage;
-use Anthropic\Beta\Messages\BetaTextBlock;
-use Anthropic\Beta\Messages\BetaToolUseBlock;
-use Anthropic\Client;
-use Anthropic\Core\Exceptions\APIException;
 use App\Enums\SituacaoDaResposta;
 use App\Models\Conversa;
 use App\Models\Mensagem;
 use Carbon\CarbonImmutable;
 
 /**
- * Responde uma pergunta com o Claude: ele pede consultas, o app executa e devolve os números
- * prontos, e no fim cada valor da resposta é conferido contra o que as consultas devolveram.
+ * Responde uma pergunta com o modelo do .env (Claude ou Gemini): ele pede consultas, o app
+ * executa e devolve os números prontos, e no fim cada valor da resposta é conferido contra o
+ * que as consultas devolveram.
  *
- * O loop é escrito à mão, e não com o tool runner do SDK, porque o app precisa registrar cada
- * consulta e cada valor devolvido para a conferência, e nos testes trocar a API por respostas
- * gravadas.
+ * O loop é escrito à mão, e não com o tool runner de um SDK, porque o app precisa registrar
+ * cada consulta e cada valor devolvido para a conferência, e nos testes trocar a API por
+ * respostas gravadas.
  */
 final class Assistente
 {
     public function __construct(
-        private Client $cliente,
+        private ModeloDeIa $modelo,
         private CaixaDeFerramentas $ferramentas,
     ) {}
 
     public function configurado(): bool
     {
-        return filled(config('assistente.chave'));
+        return $this->modelo->configurado();
+    }
+
+    public function modelo(): ModeloDeIa
+    {
+        return $this->modelo;
     }
 
     public function perguntar(Conversa $conversa, string $pergunta): Mensagem
     {
         $hoje = CarbonImmutable::today();
-        [$mensagens, $permitidos] = $this->historico($conversa);
+        [$turnos, $permitidos] = $this->historico($conversa);
         $conversa->mensagens()->create(['papel' => 'usuario', 'texto' => $pergunta, 'hoje' => $hoje]);
         $conversa->touch();
 
-        $mensagens[] = $this->daPessoa($pergunta, $hoje);
+        $turnos[] = $this->daPessoa($pergunta, $hoje);
         $permitidos = [...$permitidos, ...array_keys(ConferenciaDeValores::valores($pergunta))];
         $resposta = new RespostaEmAndamento;
+        $nome = $this->modelo->nome();
 
         try {
-            for ($rodada = 1; $rodada <= config()->integer('assistente.max_rodadas'); $rodada++) {
-                $mensagem = $this->chamar($mensagens);
-                $resposta->consumo->contar($mensagem);
+            for ($vez = 1; $vez <= config()->integer('assistente.max_rodadas'); $vez++) {
+                $rodada = $this->modelo->chamar(Instrucoes::SISTEMA, $turnos, $this->ferramentas->definicoes(), cache: true);
+                $resposta->consumo->contar($rodada);
 
-                if ($mensagem->stopReason === 'refusal') {
+                if ($rodada->parada === Parada::Recusa) {
                     return $this->gravar($conversa, $resposta, SituacaoDaResposta::Recusada,
-                        'O Claude não quis responder a essa pergunta. Tente perguntar de outro jeito.');
+                        "O {$nome} não quis responder a essa pergunta. Tente perguntar de outro jeito.");
                 }
 
-                if ($mensagem->stopReason === 'max_tokens') {
+                if ($rodada->parada === Parada::Limite) {
                     return $this->gravar($conversa, $resposta, SituacaoDaResposta::Limite,
                         'A resposta passou do tamanho máximo. Tente uma pergunta mais específica.');
                 }
 
-                if ($mensagem->stopReason !== 'tool_use') {
-                    $texto = $this->texto($mensagem);
+                if ($rodada->parada === Parada::Fim) {
+                    $texto = $rodada->texto !== '' ? $rodada->texto : "O {$nome} não escreveu resposta. Tente perguntar de novo.";
                     $resposta->semFonte = ConferenciaDeValores::semFonte($texto, [...$permitidos, ...$resposta->valores]);
 
                     return $this->gravar($conversa, $resposta, SituacaoDaResposta::Respondida, $texto);
                 }
 
-                // A resposta do Claude volta inteira (com o raciocínio): a API confere que o
-                // histórico chega igual ao que ela produziu.
-                $mensagens[] = ['role' => 'assistant', 'content' => $mensagem->content];
-                $mensagens[] = ['role' => 'user', 'content' => $this->consultar($mensagem, $resposta)];
+                $turnos[] = Turno::modelo($rodada);
+                $turnos[] = Turno::resultados($this->consultar($rodada, $resposta));
             }
 
             return $this->gravar($conversa, $resposta, SituacaoDaResposta::Limite,
                 'Essa pergunta precisou de consultas demais e parei antes de terminar. Tente dividir em perguntas menores.');
-        } catch (APIException $erro) {
-            return $this->gravar($conversa, $resposta, SituacaoDaResposta::Erro, ErroDaApi::mensagem($erro));
+        } catch (FalhaDoModelo $erro) {
+            return $this->gravar($conversa, $resposta, SituacaoDaResposta::Erro, $erro->getMessage());
         }
     }
 
     /**
-     * @param  list<array<string, mixed>>  $mensagens
-     */
-    private function chamar(array $mensagens): BetaMessage
-    {
-        return $this->cliente->beta->messages->create(...$this->parametros($mensagens));
-    }
-
-    /**
-     * Os parâmetros da chamada num array, como o tool runner do próprio SDK monta os dele: o
-     * histórico leva blocos da resposta (raciocínio, pedidos de consulta) de volta como vieram,
-     * e o formato exato quem confere é o SDK e a API. O teste confere o que sai na requisição.
+     * Executa as consultas pedidas e devolve os resultados, todos de uma vez.
      *
-     * @param  list<array<string, mixed>>  $mensagens
-     * @return array<string, mixed>
+     * @return list<array{pedido: PedidoDeConsulta, resultado: ResultadoDaFerramenta}>
      */
-    private function parametros(array $mensagens): array
-    {
-        return [
-            'maxTokens' => config()->integer('assistente.max_tokens'),
-            'messages' => $mensagens,
-            'model' => config()->string('assistente.modelo'),
-            // Cache em dois pontos: o fim das instruções (ferramentas + sistema, iguais em toda
-            // pergunta) e o fim do histórico (a cada rodada de consultas, só o novo é cobrado inteiro).
-            'cacheControl' => ['type' => 'ephemeral'],
-            // Se o modelo declinar por política, a API tenta outro modelo sozinha.
-            'fallbacks' => 'default',
-            'outputConfig' => ['effort' => config()->string('assistente.esforco')],
-            'system' => [['type' => 'text', 'text' => Instrucoes::SISTEMA, 'cacheControl' => ['type' => 'ephemeral']]],
-            'thinking' => ['type' => 'adaptive'],
-            'tools' => $this->ferramentas->definicoes(),
-            'betas' => ['server-side-fallback-2026-07-01'],
-        ];
-    }
-
-    /**
-     * Executa as consultas pedidas e devolve os resultados, todos numa mensagem só.
-     *
-     * @return list<array<string, mixed>>
-     */
-    private function consultar(BetaMessage $mensagem, RespostaEmAndamento $resposta): array
+    private function consultar(Rodada $rodada, RespostaEmAndamento $resposta): array
     {
         $resultados = [];
 
-        foreach ($mensagem->content as $bloco) {
-            if (! $bloco instanceof BetaToolUseBlock) {
-                continue;
-            }
-
-            $entrada = $bloco->input;
-            $resultado = $this->ferramentas->executar($bloco->name, $entrada);
+        foreach ($rodada->pedidos as $pedido) {
+            $resultado = $this->ferramentas->executar($pedido->nome, $pedido->entrada);
             $resposta->consultas[] = [
-                'ferramenta' => $bloco->name,
-                'descricao' => $this->ferramentas->descrever($bloco->name, $entrada),
+                'ferramenta' => $pedido->nome,
+                'descricao' => $this->ferramentas->descrever($pedido->nome, $pedido->entrada),
                 'erro' => $resultado->erro,
             ];
 
@@ -139,12 +99,7 @@ final class Assistente
                 $resposta->valores = [...$resposta->valores, ...array_keys(ConferenciaDeValores::valores($resultado->conteudo))];
             }
 
-            $resultados[] = [
-                'type' => 'tool_result',
-                'toolUseID' => $bloco->id,
-                'content' => $resultado->conteudo,
-                'isError' => $resultado->erro,
-            ];
+            $resultados[] = ['pedido' => $pedido, 'resultado' => $resultado];
         }
 
         return $resultados;
@@ -153,9 +108,9 @@ final class Assistente
     /**
      * As últimas perguntas respondidas da conversa, só em texto: a pergunta com a data dela e a
      * resposta final. As consultas de cada pergunta não voltam (para uma pergunta seguinte, o
-     * Claude consulta de novo), e os valores que elas devolveram continuam valendo na conferência.
+     * modelo consulta de novo), e os valores que elas devolveram continuam valendo na conferência.
      *
-     * @return array{list<array<string, mixed>>, list<string>}
+     * @return array{list<Turno>, list<string>}
      */
     private function historico(Conversa $conversa): array
     {
@@ -171,11 +126,11 @@ final class Assistente
             }
         }
 
-        $mensagens = [];
+        $turnos = [];
         $valores = [];
         foreach (array_slice($pares, -config()->integer('assistente.perguntas_anteriores')) as [$daPessoa, $doAssistente]) {
-            $mensagens[] = $this->daPessoa($daPessoa->texto, $daPessoa->hoje ?? CarbonImmutable::parse($daPessoa->created_at));
-            $mensagens[] = ['role' => 'assistant', 'content' => $doAssistente->texto];
+            $turnos[] = $this->daPessoa($daPessoa->texto, $daPessoa->hoje ?? CarbonImmutable::parse($daPessoa->created_at));
+            $turnos[] = Turno::resposta($doAssistente->texto);
             foreach ($doAssistente->valores_das_consultas ?? [] as $valor) {
                 if (is_string($valor)) {
                     $valores[] = $valor;
@@ -183,30 +138,12 @@ final class Assistente
             }
         }
 
-        return [$mensagens, $valores];
+        return [$turnos, $valores];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function daPessoa(string $pergunta, CarbonImmutable $hoje): array
+    private function daPessoa(string $pergunta, CarbonImmutable $hoje): Turno
     {
-        return ['role' => 'user', 'content' => [
-            ['type' => 'text', 'text' => Instrucoes::contextoDoDia($hoje)],
-            ['type' => 'text', 'text' => $pergunta],
-        ]];
-    }
-
-    private function texto(BetaMessage $mensagem): string
-    {
-        $partes = [];
-        foreach ($mensagem->content as $bloco) {
-            if ($bloco instanceof BetaTextBlock && trim($bloco->text) !== '') {
-                $partes[] = trim($bloco->text);
-            }
-        }
-
-        return $partes === [] ? 'O Claude não escreveu resposta. Tente perguntar de novo.' : implode("\n\n", $partes);
+        return Turno::pessoa(Instrucoes::contextoDoDia($hoje), $pergunta);
     }
 
     private function gravar(Conversa $conversa, RespostaEmAndamento $resposta, SituacaoDaResposta $situacao, string $texto): Mensagem

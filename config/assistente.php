@@ -2,6 +2,9 @@
 
 return [
 
+    // Quem responde: "claude" (Anthropic) ou "gemini" (Google). O resto do app é igual nos dois.
+    'provedor' => env('IA_PROVEDOR', 'claude'),
+
     // A chave é da conta da Anthropic do dono do app: sem ela, o assistente fica desligado.
     'chave' => env('ANTHROPIC_API_KEY'),
 
@@ -12,20 +15,29 @@ return [
     // para não mudar sozinho se o padrão da API mudar.
     'esforco' => env('ANTHROPIC_EFFORT', 'medium'),
 
+    // O Gemini, com a chave do Google AI Studio. No plano grátis o Google pode usar o que é
+    // enviado para melhorar os produtos dele; num projeto com faturamento ativo (o crédito mensal
+    // do Google AI Pro serve), não.
+    'gemini' => [
+        'chave' => env('GEMINI_API_KEY'),
+        'modelo' => env('GEMINI_MODEL', 'gemini-3.6-flash'),
+        'url' => 'https://generativelanguage.googleapis.com/v1beta',
+    ],
+
     'max_tokens' => 16000,
 
-    // Chamadas ao Claude por pergunta (cada rodada pode pedir várias consultas). Um teto para
+    // Chamadas à API por pergunta (cada rodada pode pedir várias consultas). Um teto para
     // uma pergunta estranha não virar uma conta grande.
     'max_rodadas' => 8,
 
     // Quantas perguntas anteriores da conversa vão junto, para "e em setembro?" funcionar.
     'perguntas_anteriores' => 6,
 
-    // Na análise do mês, quantas vezes o Claude reescreve se citar valor que não está nos
+    // Na análise do mês, quantas vezes o modelo reescreve se citar valor que não está nos
     // dados. Uma chance basta para corrigir um deslize; se persistir, a tela mostra o aviso.
     'correcoes_da_analise' => 1,
 
-    // Segundos por chamada à API, contando as novas tentativas automáticas do SDK.
+    // Segundos por chamada à API, contando as novas tentativas automáticas.
     'timeout' => 60,
 
 ];

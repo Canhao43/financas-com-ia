@@ -3,7 +3,7 @@
 namespace App\Assistente;
 
 /**
- * O que volta para o Claude como resultado de uma ferramenta.
+ * O que volta para o modelo como resultado de uma ferramenta.
  */
 final readonly class ResultadoDaFerramenta
 {

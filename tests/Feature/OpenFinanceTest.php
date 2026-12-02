@@ -1,0 +1,294 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Console\Commands\SincronizarOpenFinance;
+use App\Enums\OrigemLancamento;
+use App\Enums\TipoConta;
+use App\Models\Conta;
+use App\Models\Importacao;
+use App\Models\Lancamento;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
+use Tests\TestCase;
+
+/**
+ * Nenhuma chamada de verdade ao Pluggy: as respostas imitam o formato da API (v2 de
+ * lançamentos, com cursor), e cada teste confere o que o app pediu e o que gravou.
+ */
+class OpenFinanceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Conta $corrente;
+
+    private Conta $cartao;
+
+    /** @var array<string, list<list<array<string, mixed>>>> conta do Pluggy => páginas de lançamentos */
+    private array $paginas = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo('2026-12-02 10:00:00');
+        Sleep::fake();
+        Http::preventStrayRequests();
+        config([
+            'openfinance.client_id' => 'id-de-teste',
+            'openfinance.client_secret' => 'segredo-de-teste',
+            'openfinance.itens' => ['item-1'],
+        ]);
+
+        $this->corrente = Conta::factory()->create(['nome' => 'Nubank', 'tipo' => TipoConta::Corrente, 'saldo_inicial' => 0]);
+        $this->cartao = Conta::factory()->create(['nome' => 'Cartão Nubank', 'tipo' => TipoConta::CartaoDeCredito, 'saldo_inicial' => 0]);
+
+        $this->paginas = [
+            'pluggy-corrente' => [[
+                $this->transacao('t1', '2026-11-10T00:00:00.000Z', -50.00, 'DEBIT', 'Padaria'),
+                $this->transacao('t2', '2026-11-05T00:00:00.000Z', 4100.00, 'CREDIT', 'Salário'),
+                // 01h30 em UTC é 22h30 do dia anterior em São Paulo.
+                $this->transacao('t3', '2026-11-11T01:30:00.000Z', -19.90, 'DEBIT', 'Lanche à noite'),
+                $this->transacao('t4', '2026-12-01T00:00:00.000Z', -10.00, 'DEBIT', 'Ainda pendente', 'PENDING'),
+            ]],
+            'pluggy-cartao' => [[
+                // No cartão a compra vem positiva (aumenta a fatura) e o pagamento negativo.
+                $this->transacao('c1', '2026-11-12T00:00:00.000Z', 120.35, 'DEBIT', 'Mercado'),
+                $this->transacao('c2', '2026-11-20T00:00:00.000Z', -300.00, 'CREDIT', 'Pagamento recebido'),
+                // Compra em dólar: vale o valor convertido para a moeda da conta.
+                [...$this->transacao('c3', '2026-11-15T00:00:00.000Z', 10.00, 'DEBIT', 'Loja nos EUA'), 'currencyCode' => 'USD', 'amountInAccountCurrency' => 57.32],
+            ]],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function transacao(string $id, string $data, float $valor, string $tipo, string $descricao, string $status = 'POSTED'): array
+    {
+        return [
+            'id' => $id, 'date' => $data, 'amount' => $valor, 'type' => $tipo, 'status' => $status,
+            'description' => $descricao, 'descriptionRaw' => mb_strtoupper($descricao), 'currencyCode' => 'BRL',
+        ];
+    }
+
+    private function pluggyResponde(): void
+    {
+        Http::fake([
+            'api.pluggy.ai/auth' => Http::response(['apiKey' => 'chave-temporaria']),
+            'api.pluggy.ai/accounts*' => Http::response(['page' => 1, 'total' => 2, 'totalPages' => 1, 'results' => [
+                ['id' => 'pluggy-corrente', 'type' => 'BANK', 'subtype' => 'CHECKING_ACCOUNT', 'name' => 'Conta Corrente', 'marketingName' => null, 'number' => '0001/12345678-9', 'balance' => 4030.10],
+                ['id' => 'pluggy-cartao', 'type' => 'CREDIT', 'subtype' => 'CREDIT_CARD', 'name' => 'Cartão de crédito', 'marketingName' => 'Nubank Ultravioleta', 'number' => '1234', 'balance' => 900.00],
+            ]]),
+            'api.pluggy.ai/v2/transactions*' => function (Request $request) {
+                $paginas = $this->paginas[$request['accountId']] ?? [[]];
+                $pagina = (int) ($request['after'] ?? 0);
+
+                return Http::response([
+                    'results' => $paginas[$pagina],
+                    'next' => isset($paginas[$pagina + 1]) ? (string) ($pagina + 1) : null,
+                ]);
+            },
+        ]);
+    }
+
+    private function sincronizarVinculando(): void
+    {
+        $this->artisan('openfinance:sincronizar')
+            ->expectsChoice('Conta Corrente (conta, final 6789) é qual conta do app?', "#{$this->corrente->id} Nubank (Conta corrente)", [
+                "#{$this->cartao->id} Cartão Nubank (Cartão de crédito)", "#{$this->corrente->id} Nubank (Conta corrente)", 'Pular por agora',
+            ])
+            ->expectsChoice('Nubank Ultravioleta (cartão, final 1234) é qual conta do app?', "#{$this->cartao->id} Cartão Nubank (Cartão de crédito)", [
+                "#{$this->cartao->id} Cartão Nubank (Cartão de crédito)", 'Pular por agora',
+            ])
+            ->assertSuccessful();
+    }
+
+    /**
+     * @return array<string, int> descrição => valor em centavos
+     */
+    private function valores(Conta $conta): array
+    {
+        return $conta->lancamentos()->orderBy('id')->pluck('valor', 'descricao')->map(fn ($valor) => (int) $valor)->all();
+    }
+
+    public function test_vincula_as_contas_e_importa_com_o_sinal_do_app(): void
+    {
+        $this->pluggyResponde();
+
+        $this->sincronizarVinculando();
+
+        $this->assertSame('pluggy-corrente', $this->corrente->refresh()->pluggy_conta_id);
+        $this->assertSame('pluggy-cartao', $this->cartao->refresh()->pluggy_conta_id);
+
+        // O pendente fica de fora: ainda pode mudar ou sumir.
+        $this->assertSame(['Salário' => 410000, 'Padaria' => -5000, 'Lanche à noite' => -1990], $this->valores($this->corrente));
+        $this->assertSame(['Mercado' => -12035, 'Loja nos EUA' => -5732, 'Pagamento recebido' => 30000], $this->valores($this->cartao));
+
+        $lancamento = Lancamento::query()->where('descricao', 'Mercado')->firstOrFail();
+        $this->assertSame(OrigemLancamento::Importado, $lancamento->origem);
+        $this->assertSame('c1', $lancamento->id_externo);
+    }
+
+    public function test_a_data_so_dia_nao_vira_o_dia_anterior_e_a_com_hora_vira_o_dia_de_sao_paulo(): void
+    {
+        $this->pluggyResponde();
+
+        $this->sincronizarVinculando();
+
+        $this->assertSame('2026-11-10', Lancamento::query()->where('descricao', 'Padaria')->firstOrFail()->data->toDateString());
+        $this->assertSame('2026-11-10', Lancamento::query()->where('descricao', 'Lanche à noite')->firstOrFail()->data->toDateString());
+    }
+
+    public function test_cada_conta_vira_uma_importacao_e_so_a_corrente_leva_o_saldo_para_conferir(): void
+    {
+        $this->pluggyResponde();
+
+        $this->sincronizarVinculando();
+
+        $corrente = Importacao::query()->where('conta_id', $this->corrente->id)->sole();
+        $this->assertSame(SincronizarOpenFinance::ORIGEM, $corrente->arquivo);
+        $this->assertSame('6789', $corrente->final_da_conta);
+        $this->assertSame(403010, $corrente->saldo_banco);
+        $this->assertSame('2026-09-03', $corrente->inicio?->toDateString());
+        $this->assertSame(3, $corrente->importados);
+
+        // O saldo do cartão é a fatura, não o saldo da conta: não entra na conferência.
+        $this->assertNull(Importacao::query()->where('conta_id', $this->cartao->id)->sole()->saldo_banco);
+    }
+
+    public function test_de_novo_nao_duplica_e_busca_a_partir_do_fim_da_ultima_menos_a_margem(): void
+    {
+        $this->pluggyResponde();
+        $this->sincronizarVinculando();
+
+        $this->travelTo('2026-12-20 10:00:00');
+        $this->paginas['pluggy-corrente'][0][] = $this->transacao('t5', '2026-12-15T00:00:00.000Z', -80.00, 'DEBIT', 'Farmácia');
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsOutputToContain('Nubank: 1 novo(s), 0 vinculado(s) a lançamento manual, 3 já estava(m) no app.')
+            ->assertSuccessful();
+
+        $this->assertCount(4, $this->valores($this->corrente));
+        Http::assertSent(fn (Request $request) => str_contains($request->url(), 'v2/transactions')
+            && $request['accountId'] === 'pluggy-corrente' && $request['dateFrom'] === '2026-11-22' && $request['dateTo'] === '2026-12-20');
+    }
+
+    public function test_segue_o_cursor_ate_a_ultima_pagina(): void
+    {
+        $this->paginas['pluggy-corrente'][] = [$this->transacao('t9', '2026-11-25T00:00:00.000Z', -7.50, 'DEBIT', 'Café da página 2')];
+        $this->pluggyResponde();
+
+        $this->sincronizarVinculando();
+
+        $this->assertArrayHasKey('Café da página 2', $this->valores($this->corrente));
+        Http::assertSent(fn (Request $request) => ($request['after'] ?? null) === '1');
+    }
+
+    public function test_desde_vale_na_primeira_vez(): void
+    {
+        $this->corrente->forceFill(['pluggy_conta_id' => 'pluggy-corrente'])->save();
+        $this->cartao->forceFill(['pluggy_conta_id' => 'pluggy-cartao'])->save();
+        $this->pluggyResponde();
+
+        $this->artisan('openfinance:sincronizar', ['--desde' => '2026-06-01'])->assertSuccessful();
+
+        Http::assertSent(fn (Request $request) => str_contains($request->url(), 'v2/transactions') && $request['dateFrom'] === '2026-06-01');
+        $this->artisan('openfinance:sincronizar', ['--desde' => '01/06/2026'])->assertFailed();
+    }
+
+    public function test_sem_conta_livre_ou_sem_terminal_avisa_e_nao_importa(): void
+    {
+        $this->pluggyResponde();
+        Conta::query()->update(['arquivada' => true]);
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsOutputToContain('Crie a conta no app')
+            ->assertSuccessful();
+
+        Conta::query()->update(['arquivada' => false]);
+
+        $this->artisan('openfinance:sincronizar', ['--no-interaction' => true])
+            ->expectsOutputToContain('Rode o comando no terminal para escolher')
+            ->assertSuccessful();
+
+        $this->assertSame(0, Lancamento::query()->count());
+    }
+
+    public function test_pular_deixa_a_conta_sem_vinculo(): void
+    {
+        $this->pluggyResponde();
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsChoice('Conta Corrente (conta, final 6789) é qual conta do app?', 'Pular por agora', [
+                "#{$this->cartao->id} Cartão Nubank (Cartão de crédito)", "#{$this->corrente->id} Nubank (Conta corrente)", 'Pular por agora',
+            ])
+            ->expectsChoice('Nubank Ultravioleta (cartão, final 1234) é qual conta do app?', 'Pular por agora', [
+                "#{$this->cartao->id} Cartão Nubank (Cartão de crédito)", "#{$this->corrente->id} Nubank (Conta corrente)", 'Pular por agora',
+            ])
+            ->assertSuccessful();
+
+        $this->assertNull($this->corrente->refresh()->pluggy_conta_id);
+        $this->assertSame(0, Lancamento::query()->count());
+    }
+
+    public function test_conta_arquivada_fica_de_fora(): void
+    {
+        $this->corrente->forceFill(['pluggy_conta_id' => 'pluggy-corrente', 'arquivada' => true])->save();
+        $this->cartao->forceFill(['pluggy_conta_id' => 'pluggy-cartao'])->save();
+        $this->pluggyResponde();
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsOutputToContain('Nubank: arquivada, ficou de fora.')
+            ->assertSuccessful();
+
+        $this->assertSame([], $this->valores($this->corrente));
+        $this->assertCount(3, $this->valores($this->cartao));
+    }
+
+    public function test_sem_configuracao_diz_o_que_falta(): void
+    {
+        config(['openfinance.itens' => []]);
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsOutputToContain('falta PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET ou PLUGGY_ITEMS')
+            ->assertFailed();
+
+        Http::assertNothingSent();
+    }
+
+    public function test_chave_recusada_vira_mensagem(): void
+    {
+        Http::fake(['api.pluggy.ai/auth' => Http::response(['message' => 'Unauthorized'], 401)]);
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsOutputToContain('O Pluggy recusou o acesso. Confira PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET')
+            ->assertFailed();
+    }
+
+    public function test_item_que_nao_existe_vira_mensagem(): void
+    {
+        Http::fake([
+            'api.pluggy.ai/auth' => Http::response(['apiKey' => 'chave-temporaria']),
+            'api.pluggy.ai/accounts*' => Http::response(['message' => 'Item not found'], 404),
+        ]);
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsOutputToContain('O Pluggy não achou a conexão item-1 (confira PLUGGY_ITEMS no .env).')
+            ->assertFailed();
+    }
+
+    public function test_a_chave_vai_no_cabecalho_e_e_pedida_uma_vez_so(): void
+    {
+        $this->pluggyResponde();
+
+        $this->sincronizarVinculando();
+
+        Http::assertSent(fn (Request $request) => $request->url() === 'https://api.pluggy.ai/auth'
+            && $request['clientId'] === 'id-de-teste' && $request['clientSecret'] === 'segredo-de-teste');
+        Http::assertSent(fn (Request $request) => str_contains($request->url(), '/accounts') && $request->header('X-API-KEY') === ['chave-temporaria']);
+        $this->assertCount(1, Http::recorded(fn (Request $request) => str_ends_with($request->url(), '/auth')));
+    }
+}

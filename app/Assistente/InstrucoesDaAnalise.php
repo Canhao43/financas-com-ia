@@ -5,7 +5,7 @@ namespace App\Assistente;
 use Carbon\CarbonImmutable;
 
 /**
- * O que o Claude recebe para escrever a análise do mês: as instruções fixas, o pedido com os
+ * O que o modelo recebe para escrever a análise do mês: as instruções fixas, o pedido com os
  * números e, se precisar, o pedido de correção.
  */
 final class InstrucoesDaAnalise
@@ -37,51 +37,46 @@ final class InstrucoesDaAnalise
      *
      * @return array<string, mixed>
      */
-    public static function formato(): array
+    public static function esquema(): array
     {
         return [
-            'type' => 'json_schema',
-            'schema' => [
-                'type' => 'object',
-                'properties' => [
-                    'resumo' => ['type' => 'string', 'description' => 'O mês em duas ou três frases.'],
-                    'destaques' => [
-                        'type' => 'array',
-                        'items' => ['type' => 'string'],
-                        'description' => 'De dois a quatro pontos curtos, uma frase cada.',
-                    ],
+            'type' => 'object',
+            'properties' => [
+                'resumo' => ['type' => 'string', 'description' => 'O mês em duas ou três frases.'],
+                'destaques' => [
+                    'type' => 'array',
+                    'items' => ['type' => 'string'],
+                    'description' => 'De dois a quatro pontos curtos, uma frase cada.',
                 ],
-                'required' => ['resumo', 'destaques'],
-                'additionalProperties' => false,
             ],
+            'required' => ['resumo', 'destaques'],
+            'additionalProperties' => false,
         ];
     }
 
     /**
      * @param  array<string, mixed>  $fatos
-     * @return array<string, mixed>
      */
-    public static function pedido(CarbonImmutable $mes, array $fatos, CarbonImmutable $hoje): array
+    public static function pedido(CarbonImmutable $mes, array $fatos, CarbonImmutable $hoje): Turno
     {
         $dados = (string) json_encode($fatos, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-        return ['role' => 'user', 'content' => [
-            ['type' => 'text', 'text' => Instrucoes::contextoDoDia($hoje)],
-            ['type' => 'text', 'text' => 'Escreva a análise de '.Formato::mes($mes).".\n\n<dados>\n{$dados}\n</dados>"],
-        ]];
+        return Turno::pessoa(
+            Instrucoes::contextoDoDia($hoje),
+            'Escreva a análise de '.Formato::mes($mes).".\n\n<dados>\n{$dados}\n</dados>",
+        );
     }
 
     /**
-     * Diz exatamente quais valores não bateram, para o Claude corrigir esses e não reescrever
+     * Diz exatamente quais valores não bateram, para o modelo corrigir esses e não reescrever
      * às cegas.
      *
      * @param  list<string>  $semFonte
-     * @return array<string, mixed>
      */
-    public static function correcao(array $semFonte): array
+    public static function correcao(array $semFonte): Turno
     {
-        return ['role' => 'user', 'content' => 'Estes valores do seu texto não estão nos dados: '.implode(', ', $semFonte).'. '
+        return Turno::pessoa('Estes valores do seu texto não estão nos dados: '.implode(', ', $semFonte).'. '
             .'Reescreva a análise inteira usando só valores que aparecem nos dados, escritos exatamente como vieram. '
-            .'Onde precisar de um número que não está nos dados, descreva sem o número.'];
+            .'Onde precisar de um número que não está nos dados, descreva sem o número.');
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Assistente\ModeloDeIa;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -40,6 +41,11 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             'auth' => [
                 'user' => $request->user(),
+            ],
+            // Quem responde o assistente e escreve a análise, para a tela dizer o nome certo.
+            'ia' => fn () => [
+                'nome' => app(ModeloDeIa::class)->nome(),
+                'chaveQueFalta' => app(ModeloDeIa::class)->chaveQueFalta(),
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

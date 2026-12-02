@@ -10,7 +10,7 @@ Este projeto é construído com agentes de IA (Claude Code) e revisado por mim, 
 
 - **Nenhum dado real no repositório.** Seed, teste e exemplo usam dado fictício. Extrato, OFX e banco de dados ficam fora do Git.
 - **Não existe cadastro público.** O usuário é criado por `php artisan usuario:criar`; qualquer rota nova exige login.
-- **Segredo só no `.env`** (chave da API da Anthropic, senha de banco). Nunca em código, teste, log ou commit.
+- **Segredo só no `.env`** (chaves da Anthropic, do Google e do Pluggy, senha de banco). Nunca em código, teste, log ou commit.
 - **A IA nunca faz conta.** Total, soma e comparação são calculados no código e testados; o modelo só recebe os números prontos.
 - **O mínimo de dado sai para a API de IA:** só o necessário para responder a pergunta.
 

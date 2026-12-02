@@ -1,6 +1,6 @@
 # Finanças com IA
 
-Controle financeiro pessoal com um assistente de IA: importa o extrato do banco, organiza os lançamentos por categoria e responde perguntas sobre os próprios gastos — _"quanto gastei com mercado em outubro?"_ — com o Claude consultando os dados por ferramentas, sem nunca fazer conta sozinho.
+Controle financeiro pessoal com um assistente de IA: traz os lançamentos das contas e dos cartões pelo Open Finance (ou pelo OFX do banco), organiza os lançamentos por categoria e responde perguntas sobre os próprios gastos — _"quanto gastei com mercado em outubro?"_ — com o Claude ou o Gemini consultando os dados por ferramentas, sem nunca fazer conta sozinho.
 
 Não é demonstração: é o app que eu uso para as minhas finanças. Por isso o repositório só tem dado fictício, não existe cadastro público e a segurança vem antes das funcionalidades.
 
@@ -18,6 +18,7 @@ Não é demonstração: é o app que eu uso para as minhas finanças. Por isso o
 | **M5** | Assistente com o Claude: perguntas respondidas por ferramentas que consultam o banco                             | ✅     |
 | **M6** | Relatório mensal escrito pelo Claude e conferido contra os números calculados                                    | ✅     |
 | **M7** | Registro de decisões: 20 ADRs, cada um apontando o teste que o prova                                             | ✅     |
+| **M8** | Open Finance pelo Meu Pluggy (contas e cartões, grátis para uso pessoal) e o Gemini como opção ao Claude         | ✅     |
 
 ## Como rodar
 
@@ -34,7 +35,9 @@ composer dev              # servidor, fila e Vite
 
 O app fica em `http://localhost:8000`. No primeiro acesso, ative a autenticação em dois fatores em _Configurações → Segurança_.
 
-O assistente e a análise do mês usam a API da Anthropic: coloque a sua chave em `ANTHROPIC_API_KEY` no `.env`. Sem ela, os dois ficam desligados e o resto do app funciona igual. O modelo padrão é o Claude Opus 5.5; para outro, `ANTHROPIC_MODEL`.
+O assistente e a análise do mês usam o Claude ou o Gemini, escolhido em `IA_PROVEDOR` no `.env`. Claude: a chave da Anthropic em `ANTHROPIC_API_KEY` (modelo padrão: Claude Opus 5.5; para outro, `ANTHROPIC_MODEL`). Gemini: a chave do Google AI Studio em `GEMINI_API_KEY` (modelo padrão: `gemini-3.6-flash`; para outro, `GEMINI_MODEL`). No plano grátis do Gemini, o Google pode usar o que é enviado para melhorar os produtos dele; num projeto com faturamento ativo, não. Sem a chave do provedor escolhido, os dois ficam desligados e o resto do app funciona igual.
+
+O Open Finance vem do [Meu Pluggy](https://meu.pluggy.ai), grátis para uso pessoal: conecte os bancos e os cartões lá, crie uma Application no [dashboard do Pluggy](https://dashboard.pluggy.ai) com o conector MeuPluggy, e coloque `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET` e os Item IDs em `PLUGGY_ITEMS` no `.env`. Depois, crie no app as contas que vão receber os lançamentos e rode `php artisan openfinance:sincronizar` (na primeira vez ele pergunta qual conta do app é cada uma; `--desde=AAAA-MM-DD` busca mais para trás). Cada sincronização aparece em _Importações_ e se desfaz por lá.
 
 Verificações (as mesmas do CI): `composer ci:check` — lint, checagem de tipos do front, PHPStan e testes.
 
@@ -77,10 +80,12 @@ O detalhe (contexto, alternativas descartadas, consequências e o teste que prov
 - [**Histórico só em texto**](docs/decisoes/0018-historico-so-em-texto.md): o raciocínio assinado do modelo não quebra a conversa.
 - [**IA testada sem chamar a API**](docs/decisoes/0019-ia-testada-sem-chamar-a-api.md): o SDK de verdade, com o transporte HTTP trocado.
 - [**Análise do mês**](docs/decisoes/0020-analise-do-mes.md): uma chamada, uma correção com a lista exata, e o aviso quando os números mudam.
+- [**Open Finance pelo Meu Pluggy**](docs/decisoes/0021-open-finance-pelo-meu-pluggy.md): grátis para uso pessoal, pela mesma importação do OFX, com o sinal do cartão certo.
+- [**Gemini como segundo provedor**](docs/decisoes/0022-gemini-como-segundo-provedor.md): uma interface, Claude ou Gemini no `.env`, e a privacidade que depende do projeto da chave.
 
 ## Stack
 
-Laravel 13 · PHP 8.4 · Inertia 3 · Vue 3 · TypeScript · Tailwind 4 · Fortify (2FA e passkeys) · SDK oficial da Anthropic para PHP · PHPUnit 12 · PHPStan · Docker · FrankenPHP · GitHub Actions
+Laravel 13 · PHP 8.4 · Inertia 3 · Vue 3 · TypeScript · Tailwind 4 · Fortify (2FA e passkeys) · SDK oficial da Anthropic para PHP · API REST do Gemini · API do Pluggy (Open Finance) · PHPUnit 12 · PHPStan · Docker · FrankenPHP · GitHub Actions
 
 ## Licença
 

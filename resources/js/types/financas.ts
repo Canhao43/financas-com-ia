@@ -64,7 +64,7 @@ export type MensagemDoAssistente = {
     papel: 'usuario' | 'assistente';
     texto: string;
     situacao: 'respondida' | 'recusada' | 'limite' | 'erro' | null;
-    /** O que o Claude consultou para responder, em palavras. */
+    /** O que o modelo consultou para responder, em palavras. */
     consultas: { ferramenta: string; descricao: string; erro: boolean }[];
     /** Valores da resposta que não saíram de nenhuma consulta. */
     valoresSemFonte: string[];
