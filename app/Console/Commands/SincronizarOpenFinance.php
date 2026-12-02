@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Enums\StatusImportacao;
+use App\Importacao\Importador;
+use App\Models\Conta;
+use App\OpenFinance\ContaDoPluggy;
+use App\OpenFinance\FalhaNoPluggy;
+use App\OpenFinance\Pluggy;
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Command;
+
+/**
+ * Traz os lançamentos do Open Finance para o app, conta por conta, pela mesma importação do OFX.
+ *
+ * Sem prévia: o que a prévia decide num arquivo (nova, já existe, parecida com um manual) aqui é
+ * decidido pelo padrão da confirmação, e cada sincronização vira uma importação que se desfaz na
+ * tela de Importações. Roda quando a pessoa quiser: nada fica ligado esperando.
+ */
+class SincronizarOpenFinance extends Command
+{
+    /** O nome que a importação ganha na lista. Também marca de onde ela veio. */
+    public const string ORIGEM = 'Open Finance (Pluggy)';
+
+    protected $signature = 'openfinance:sincronizar
+        {--desde= : Na primeira sincronização de cada conta, buscar a partir desta data (AAAA-MM-DD)}';
+
+    protected $description = 'Traz os lançamentos das contas e dos cartões conectados no Meu Pluggy (Open Finance)';
+
+    public function handle(Pluggy $pluggy, Importador $importador): int
+    {
+        if (! $pluggy->configurado()) {
+            $this->error('O Open Finance não está configurado: falta PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET ou PLUGGY_ITEMS no .env.');
+
+            return self::FAILURE;
+        }
+
+        $opcao = $this->option('desde');
+        $desde = is_string($opcao) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $opcao, $partes) && checkdate((int) $partes[2], (int) $partes[3], (int) $partes[1])
+            ? CarbonImmutable::create((int) $partes[1], (int) $partes[2], (int) $partes[3])
+            : null;
+        if ($opcao !== null && $desde === null) {
+            $this->error('Use --desde no formato AAAA-MM-DD, por exemplo --desde=2026-09-01.');
+
+            return self::FAILURE;
+        }
+
+        try {
+            foreach ($pluggy->contas() as $daApi) {
+                $conta = Conta::query()->where('pluggy_conta_id', $daApi->id)->first() ?? $this->vincular($daApi);
+
+                if ($conta?->arquivada) {
+                    $this->line("{$conta->nome}: arquivada, ficou de fora.");
+                } elseif ($conta !== null) {
+                    $this->sincronizar($pluggy, $importador, $daApi, $conta, $desde);
+                }
+            }
+        } catch (FalhaNoPluggy $erro) {
+            $this->error($erro->getMessage());
+
+            return self::FAILURE;
+        }
+
+        $this->newLine();
+        $this->line('Cada conta sincronizada aparece em Importações, no app, e dá para desfazer por lá.');
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Da segunda vez em diante, busca a partir de alguns dias antes do fim da última: lançamento
+     * que chega atrasado ainda entra, e o repetido a deduplicação reconhece.
+     *
+     * @throws FalhaNoPluggy
+     */
+    private function sincronizar(Pluggy $pluggy, Importador $importador, ContaDoPluggy $daApi, Conta $conta, ?CarbonImmutable $desde): void
+    {
+        $hoje = CarbonImmutable::today();
+        $ultima = $conta->importacoes()
+            ->where('status', StatusImportacao::Concluida)
+            ->where('arquivo', self::ORIGEM)
+            ->max('fim');
+
+        $de = match (true) {
+            is_string($ultima) => CarbonImmutable::parse($ultima)->startOfDay()->subDays(config()->integer('openfinance.margem_em_dias')),
+            $desde !== null => $desde,
+            default => $hoje->subDays(config()->integer('openfinance.dias_na_primeira_vez')),
+        };
+
+        $extrato = $pluggy->extrato($daApi, $de, $hoje);
+
+        if ($extrato->transacoes === []) {
+            $this->line("{$conta->nome}: nenhum lançamento de {$de->format('d/m/Y')} até hoje.");
+
+            return;
+        }
+
+        $importacao = $importador->preparar($conta, self::ORIGEM, $extrato);
+        $importador->confirmar($importacao, []);
+        $importacao->refresh();
+
+        $this->line(sprintf(
+            '%s: %d novo(s), %d vinculado(s) a lançamento manual, %d já estava(m) no app.',
+            $conta->nome, $importacao->importados, $importacao->vinculados, $importacao->ja_existiam,
+        ));
+    }
+
+    /**
+     * Conta do Open Finance que ainda não alimenta nenhuma conta do app: a pessoa escolhe qual é,
+     * uma vez só. A conta do app é criada na tela, com o saldo inicial que ela conhece.
+     */
+    private function vincular(ContaDoPluggy $daApi): ?Conta
+    {
+        $livres = Conta::query()->where('arquivada', false)->whereNull('pluggy_conta_id')->orderBy('nome')->get();
+
+        if ($livres->isEmpty()) {
+            $this->warn("{$daApi->descricao()}: nenhuma conta do app livre para vincular. Crie a conta no app (Contas → Nova conta) e rode de novo.");
+
+            return null;
+        }
+
+        if (! $this->input->isInteractive()) {
+            $this->warn("{$daApi->descricao()}: sem conta do app vinculada. Rode o comando no terminal para escolher.");
+
+            return null;
+        }
+
+        $pular = 'Pular por agora';
+        $opcoes = [...$livres->map(fn (Conta $conta) => "#{$conta->id} {$conta->nome} ({$conta->tipo->rotulo()})")->all(), $pular];
+        $escolha = $this->choice("{$daApi->descricao()} é qual conta do app?", $opcoes, count($opcoes) - 1);
+        $conta = $livres->values()->get((int) array_search($escolha, $opcoes, true));
+
+        if ($escolha === $pular || $conta === null) {
+            return null;
+        }
+
+        $conta->forceFill(['pluggy_conta_id' => $daApi->id])->save();
+        $this->info("{$daApi->descricao()} vinculado a {$conta->nome}.");
+
+        return $conta;
+    }
+}
