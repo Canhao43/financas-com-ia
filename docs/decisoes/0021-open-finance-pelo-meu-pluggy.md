@@ -1,0 +1,49 @@
+# 0021 — Open Finance pelo Meu Pluggy, pela mesma importação do OFX
+
+**Marco:** M8
+
+## Contexto
+
+Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que para de ser feita. O Open Finance entrega as contas e os cartões direto, mas só para instituições autorizadas pelo Banco Central: uma pessoa não acessa a API sozinha. Os agregadores (Pluggy, Belvo) cobram de empresa, na casa de milhares de reais por mês. O Pluggy tem uma saída para uso pessoal: as conexões feitas no **Meu Pluggy** são grátis, atualizadas por eles a cada 24 horas, e um desenvolvedor lê os próprios dados pela API com o conector MeuPluggy.
+
+## Decisão
+
+- **Fonte: Meu Pluggy**, lido pela API do Pluggy (`/auth`, `/accounts`, `/v2/transactions` com cursor). Credenciais e Item IDs no `.env` (`PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`, `PLUGGY_ITEMS`). O app só lê.
+- **O Pluggy vira um `Extrato`, o mesmo que o leitor de OFX produz.** Deduplicação (o id do Pluggy faz o papel do FITID), vínculo com lançamento manual, regras de categoria e desfazer são os mesmos para as duas origens.
+- **Comando, sem prévia:** `php artisan openfinance:sincronizar` prepara e confirma com as decisões padrão da prévia (nova entra, parecida com manual vincula, repetida fica de fora). Cada conta sincronizada vira uma importação que se desfaz na tela de Importações.
+- **Cada conta do Open Finance é vinculada a uma conta do app uma vez**, escolhida no terminal (`contas.pluggy_conta_id`, único). A conta do app é criada na tela, com o saldo inicial que a pessoa conhece.
+- **O sinal sai do tipo, não do valor.** No cartão, compra vem positiva (aumenta a fatura) e pagamento negativo, o contrário da conta corrente. `DEBIT` vira saída e `CREDIT` entrada nos dois casos.
+- **Só lançamento `POSTED`.** O pendente ainda pode mudar de valor ou sumir.
+- **Compra no exterior vale pelo valor convertido** (`amountInAccountCurrency`).
+- **Data:** meia-noite UTC em ponto é "só o dia" e fica como veio. Com hora de verdade, converte para São Paulo (a compra das 22h já é o dia seguinte em UTC).
+- **Janela:** da segunda vez em diante, a partir de 10 dias antes do fim da última sincronização; na primeira, 90 dias ou o `--desde`. O que vier repetido a deduplicação reconhece.
+- **Valor:** a API manda número JSON, que o PHP lê como float; vira centavos com `round` logo na entrada, exato para qualquer valor de duas casas, e daí em diante é só inteiro.
+- **Saldo para conferir só na conta corrente.** O saldo do cartão é a fatura, que não é o saldo da conta no app.
+
+## Alternativas descartadas
+
+- **Pluggy, Belvo ou outro agregador no plano pago.** Custo de empresa para uso de uma pessoa.
+- **Raspar o internet banking.** Frágil, contra os termos dos bancos, e pede a senha do banco no app.
+- **Prévia a cada sincronização.** Atrito em toda sincronização para decidir o que o padrão já decide; o desfazer cobre o erro.
+- **Sincronizar sozinho, com agendamento.** Exigiria algo ligado o tempo todo; o comando roda quando a pessoa quiser (ou pelo Agendador de Tarefas do Windows).
+- **Criar a conta do app a partir do Open Finance.** O saldo inicial certo só a pessoa sabe.
+- **O sinal pelo valor.** Erraria todo lançamento de cartão.
+
+## Consequências
+
+- O Open Finance depende do Meu Pluggy continuar grátis para uso pessoal. Se acabar, o OFX continua funcionando igual.
+- O consentimento do Open Finance vence (no máximo 12 meses) e é renovado no Meu Pluggy, não no app.
+- Banco conectado depois no Meu Pluggy precisa ser autorizado de novo no dashboard do Pluggy, e o Item ID novo entra no `.env`.
+- Uma sincronização descarta a prévia de OFX que estiver pendente (o app tem uma prévia por vez).
+- Se o Pluggy recriar um lançamento com id novo e outra descrição, ele entra duplicado; o desfazer e a edição resolvem.
+
+## Como é verificado
+
+- `OpenFinanceTest::test_vincula_as_contas_e_importa_com_o_sinal_do_app`
+- `OpenFinanceTest::test_a_data_so_dia_nao_vira_o_dia_anterior_e_a_com_hora_vira_o_dia_de_sao_paulo`
+- `OpenFinanceTest::test_cada_conta_vira_uma_importacao_e_so_a_corrente_leva_o_saldo_para_conferir`
+- `OpenFinanceTest::test_de_novo_nao_duplica_e_busca_a_partir_do_fim_da_ultima_menos_a_margem`
+- `OpenFinanceTest::test_segue_o_cursor_ate_a_ultima_pagina`
+- `OpenFinanceTest::test_desde_vale_na_primeira_vez`
+- `OpenFinanceTest::test_pular_deixa_a_conta_sem_vinculo`
+- `OpenFinanceTest::test_chave_recusada_vira_mensagem`
