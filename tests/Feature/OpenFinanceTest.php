@@ -174,6 +174,35 @@ class OpenFinanceTest extends TestCase
         ], $cartao);
     }
 
+    public function test_no_cartao_a_parcela_repetida_conta_uma_vez_e_o_desconto_abate(): void
+    {
+        $parcela = fn (string $id, string $data, int $numero, string $status = 'PENDING') => $this->transacao($id, $data, 52.60, 'DEBIT', 'EBN *TikTok Shop', $status)
+            + ['creditCardMetadata' => ['purchaseDate' => '2026-04-21T00:00:00.000Z', 'installmentNumber' => $numero, 'totalInstallments' => 3]];
+        $this->paginas['pluggy-cartao'] = [[
+            // Compra de 21/04 em 3x, como o Carrefour mandou: as parcelas 2 e 3 vêm no mês delas
+            // e de novo com a data da compra.
+            $parcela('t1', '2026-04-21T03:00:00.000Z', 1),
+            $parcela('t2-repetida', '2026-04-21T03:00:00.000Z', 2),
+            $parcela('t3-repetida', '2026-04-21T03:00:00.000Z', 3),
+            $parcela('t2', '2026-06-05T03:00:00.000Z', 2),
+            $parcela('t3', '2026-07-05T03:00:00.000Z', 3, 'POSTED'),
+            // Outra compra, de mesmo valor e no mesmo dia, mas à vista: não é parcela de ninguém.
+            $this->transacao('avulsa', '2026-04-21T03:00:00.000Z', 52.60, 'DEBIT', 'EBN *TikTok Shop'),
+            // O desconto vem como DEBIT, mas a fatura só fecha com ele abatendo.
+            $this->transacao('d1', '2026-09-10T03:00:00.000Z', 0.97, 'DEBIT', 'Desconto Exclusivo Cartão'),
+        ]];
+        $this->pluggyResponde();
+
+        $this->sincronizarVinculando();
+
+        $this->assertEqualsCanonicalizing(
+            ['t1', 't2', 't3', 'avulsa', 'd1'],
+            $this->cartao->lancamentos()->pluck('id_externo')->all(),
+        );
+        $this->assertSame(97, (int) $this->cartao->lancamentos()->where('id_externo', 'd1')->value('valor'));
+        $this->assertSame(['2026-04-21', '2026-06-05', '2026-07-05'], $this->cartao->lancamentos()->whereIn('id_externo', ['t1', 't2', 't3'])->orderBy('data')->get()->map(fn (Lancamento $l) => $l->data->toDateString())->all());
+    }
+
     public function test_o_pagamento_pendente_nao_duplica_quando_a_fatura_fecha(): void
     {
         $this->paginas['pluggy-cartao'] = [[
