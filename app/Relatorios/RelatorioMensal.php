@@ -54,19 +54,19 @@ final class RelatorioMensal
 
     /**
      * Uma consulta por mês: entradas e saídas somadas por categoria. Separar por sinal, e não
-     * pelo tipo da categoria, garante que a soma das linhas é sempre o total.
+     * pelo tipo da categoria, garante que a soma das linhas é sempre o total. O reembolso de um
+     * gasto conta como saída (positiva) na categoria e no mês do gasto: abate a despesa.
      *
      * @return Collection<string, array{categoriaId: int|null, nome: string, transferencia: bool, entradas: int, saidas: int}>
      */
     private function somasPorCategoria(CarbonImmutable $mes): Collection
     {
         return Lancamento::query()
-            ->doMes($mes)
-            ->leftJoin('categorias', 'categorias.id', '=', 'lancamentos.categoria_id')
-            ->groupBy('lancamentos.categoria_id', 'categorias.nome', 'categorias.tipo')
-            ->select(['lancamentos.categoria_id', 'categorias.nome', 'categorias.tipo'])
-            ->selectRaw('sum(case when lancamentos.valor > 0 then lancamentos.valor else 0 end) as entradas')
-            ->selectRaw('sum(case when lancamentos.valor < 0 then lancamentos.valor else 0 end) as saidas')
+            ->comReembolsoNoGasto($mes->startOfMonth(), $mes->endOfMonth())
+            ->groupBy('categorias.id', 'categorias.nome', 'categorias.tipo')
+            ->select(['categorias.id as categoria_id', 'categorias.nome', 'categorias.tipo'])
+            ->selectRaw('sum(case when '.Lancamento::ENTRADA.' then lancamentos.valor else 0 end) as entradas')
+            ->selectRaw('sum(case when '.Lancamento::SAIDA.' then lancamentos.valor else 0 end) as saidas')
             ->toBase()
             ->get()
             ->mapWithKeys(fn (object $linha) => [

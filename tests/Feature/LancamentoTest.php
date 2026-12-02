@@ -254,6 +254,75 @@ class LancamentoTest extends TestCase
                 ->where('lancamento.valor', '1.234,56'));
     }
 
+    public function test_entrada_pode_devolver_parte_de_um_gasto(): void
+    {
+        $conta = Conta::factory()->create();
+        $gasto = Lancamento::factory()->for($conta)->saida(30000)->create(['data' => '2026-10-10']);
+
+        $this->post(route('lancamentos.store'), $this->formulario($conta, ['direcao' => 'entrada', 'valor' => '100,00', 'reembolso_de_id' => $gasto->id]))
+            ->assertSessionHasNoErrors();
+        $reembolso = Lancamento::query()->where('valor', 10000)->sole();
+        $this->assertTrue($gasto->is($reembolso->reembolsoDe));
+
+        // Mais do que falta voltar do gasto, não.
+        $this->post(route('lancamentos.store'), $this->formulario($conta, ['direcao' => 'entrada', 'valor' => '200,01', 'reembolso_de_id' => $gasto->id]))
+            ->assertSessionHasErrors(['reembolso_de_id' => 'O reembolso passa do que falta voltar desse gasto: R$ 200,00.']);
+        // O que é devolvido tem que ser um gasto (uma saída).
+        $this->post(route('lancamentos.store'), $this->formulario($conta, ['direcao' => 'entrada', 'reembolso_de_id' => $reembolso->id]))
+            ->assertSessionHasErrors('reembolso_de_id');
+        // Na saída, o campo é ignorado.
+        $this->post(route('lancamentos.store'), $this->formulario($conta, ['descricao' => 'Outra', 'reembolso_de_id' => $gasto->id]))
+            ->assertSessionHasNoErrors();
+        $this->assertNull(Lancamento::query()->where('descricao', 'Outra')->sole()->reembolso_de_id);
+    }
+
+    public function test_gasto_com_reembolso_continua_saida_e_excluido_solta_o_reembolso(): void
+    {
+        $conta = Conta::factory()->create();
+        $gasto = Lancamento::factory()->for($conta)->saida(30000)->create(['data' => '2026-10-10']);
+        $reembolso = Lancamento::factory()->for($conta)->entrada(10000)->create(['data' => '2026-10-12', 'reembolso_de_id' => $gasto->id]);
+
+        $this->put(route('lancamentos.update', $gasto), $this->formulario($conta, ['direcao' => 'entrada', 'valor' => '300,00']))
+            ->assertSessionHasErrors('direcao');
+
+        $this->delete(route('lancamentos.destroy', $gasto));
+
+        $this->assertNull($reembolso->refresh()->reembolso_de_id);
+    }
+
+    public function test_lista_mostra_o_que_voltou_e_de_qual_gasto_veio_o_reembolso(): void
+    {
+        $conta = Conta::factory()->create();
+        $gasto = Lancamento::factory()->for($conta)->saida(30000)->create(['data' => '2026-10-10', 'descricao' => 'Bar']);
+        Lancamento::factory()->for($conta)->entrada(10000)->create(['data' => '2026-10-12', 'descricao' => 'PIX do amigo', 'reembolso_de_id' => $gasto->id]);
+
+        $this->get(route('lancamentos.index', ['mes' => '2026-10']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('lancamentos.0.descricao', 'PIX do amigo')
+                ->where('lancamentos.0.reembolsoDe', ['descricao' => 'Bar', 'data' => '2026-10-10'])
+                ->where('lancamentos.1.reembolsado', 10000)
+                ->where('lancamentos.1.reembolsoDe', null)
+                // A lista é o extrato: o dinheiro que entrou continua nas entradas.
+                ->where('totais.entradas', 10000));
+    }
+
+    public function test_o_formulario_sugere_os_gastos_que_cabem_no_reembolso(): void
+    {
+        $conta = Conta::factory()->create();
+        $entreContas = Categoria::factory()->transferencia()->create();
+        $reembolso = Lancamento::factory()->for($conta)->entrada(5000)->create(['data' => '2026-10-12']);
+        Lancamento::factory()->for($conta)->saida(30000)->create(['data' => '2026-10-10', 'descricao' => 'Bar']);
+        Lancamento::factory()->for($conta)->saida(8000)->create(['data' => '2026-10-01', 'descricao' => 'Mercado']);
+        Lancamento::factory()->for($conta)->saida(3000)->create(['data' => '2026-10-11', 'descricao' => 'Menor que o reembolso']);
+        Lancamento::factory()->for($conta)->saida(9000)->create(['data' => '2026-10-13', 'descricao' => 'Depois do reembolso']);
+        Lancamento::factory()->for($conta)->saida(9000)->create(['data' => '2026-08-01', 'descricao' => 'Mais de 60 dias antes']);
+        Lancamento::factory()->for($conta)->saida(9000)->create(['data' => '2026-10-11', 'descricao' => 'Transferência', 'categoria_id' => $entreContas->id]);
+
+        $this->get(route('lancamentos.edit', $reembolso))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('gastos', fn ($gastos) => collect($gastos)->pluck('descricao')->all() === ['Bar', 'Mercado']));
+    }
+
     public function test_exclui_e_volta_para_o_mes_do_lancamento(): void
     {
         $lancamento = Lancamento::factory()->create(['data' => '2026-08-10']);

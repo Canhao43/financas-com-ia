@@ -157,6 +157,19 @@ class FerramentasDoAssistenteTest extends TestCase
         $this->assertStringContainsString('transferência', $this->erro('total_no_periodo', ['de' => '2026-09-01', 'ate' => '2026-10-31', 'tipo' => 'despesas', 'categoria' => 'Entre contas']));
     }
 
+    public function test_total_no_periodo_desconta_o_reembolso_no_mes_do_gasto(): void
+    {
+        $lazer = Categoria::factory()->create(['nome' => 'Lazer']);
+        $gasto = Lancamento::factory()->for($this->conta)->create(['valor' => -30000, 'data' => '2026-10-28', 'categoria_id' => $lazer->id]);
+        Lancamento::factory()->for($this->conta)->create(['valor' => 10000, 'data' => '2026-11-02', 'reembolso_de_id' => $gasto->id]);
+
+        $this->assertSame('R$ 200,00', $this->chamar('total_no_periodo', ['de' => '2026-10-01', 'ate' => '2026-10-31', 'tipo' => 'despesas', 'categoria' => 'Lazer'])['total']);
+        $this->assertSame('R$ 200,00', $this->chamar('total_no_periodo', ['de' => '2026-10-01', 'ate' => '2026-10-31', 'tipo' => 'despesas'])['total']);
+        // Em novembro, quando o dinheiro voltou, não é receita nem mexe na despesa.
+        $this->assertSame('R$ 0,00', $this->chamar('total_no_periodo', ['de' => '2026-11-01', 'ate' => '2026-11-30', 'tipo' => 'receitas'])['total']);
+        $this->assertSame('R$ 0,00', $this->chamar('total_no_periodo', ['de' => '2026-11-01', 'ate' => '2026-11-30', 'tipo' => 'despesas'])['total']);
+    }
+
     public function test_comparar_periodos_ja_entrega_diferenca_e_variacao(): void
     {
         $mercado = Categoria::factory()->create(['nome' => 'Mercado']);

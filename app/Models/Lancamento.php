@@ -10,11 +10,22 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Query\JoinClause;
+use Illuminate\Support\Facades\DB;
 
 // Só o que o formulário edita. Origem e vínculo com a importação quem grava é o importador.
-#[Fillable(['conta_id', 'categoria_id', 'data', 'descricao', 'valor'])]
+#[Fillable(['conta_id', 'categoria_id', 'data', 'descricao', 'valor', 'reembolso_de_id'])]
 class Lancamento extends Model
 {
+    /**
+     * Para relatório, junto com comReembolsoNoGasto(): o que é receita e o que é despesa. O
+     * reembolso de um gasto é entrada no banco, mas no relatório abate a despesa: não é receita.
+     */
+    public const string ENTRADA = '(lancamentos.valor > 0 and lancamentos.reembolso_de_id is null)';
+
+    public const string SAIDA = '(lancamentos.valor < 0 or lancamentos.reembolso_de_id is not null)';
+
     /** @use HasFactory<LancamentoFactory> */
     use HasFactory;
 
@@ -58,6 +69,26 @@ class Lancamento extends Model
     }
 
     /**
+     * O gasto que esta entrada devolve em parte (o amigo pagando a parte dele).
+     *
+     * @return BelongsTo<Lancamento, $this>
+     */
+    public function reembolsoDe(): BelongsTo
+    {
+        return $this->belongsTo(Lancamento::class, 'reembolso_de_id');
+    }
+
+    /**
+     * As entradas que devolveram parte deste gasto.
+     *
+     * @return HasMany<Lancamento, $this>
+     */
+    public function reembolsos(): HasMany
+    {
+        return $this->hasMany(Lancamento::class, 'reembolso_de_id');
+    }
+
+    /**
      * @return BelongsTo<Importacao, $this>
      */
     public function importacao(): BelongsTo
@@ -88,6 +119,26 @@ class Lancamento extends Model
         return $query
             ->where($query->qualifyColumn('data'), '>=', $de->toDateString())
             ->where($query->qualifyColumn('data'), '<', $ate->startOfDay()->addDay()->toDateString());
+    }
+
+    /**
+     * A base de toda conta de relatório. O reembolso vale com a data e a categoria do gasto: abate
+     * a despesa no mês em que ela aconteceu, não no mês em que o dinheiro voltou. O período filtra
+     * por essa data, e a categoria que vale vem junto como "categorias".
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeComReembolsoNoGasto(Builder $query, CarbonImmutable $de, CarbonImmutable $ate): Builder
+    {
+        $data = 'coalesce(gasto.data, lancamentos.data)';
+
+        return $query
+            ->leftJoin('lancamentos as gasto', 'gasto.id', '=', 'lancamentos.reembolso_de_id')
+            ->leftJoin('categorias', fn (JoinClause $join) => $join
+                ->on('categorias.id', '=', DB::raw('coalesce(gasto.categoria_id, lancamentos.categoria_id)')))
+            ->whereRaw("{$data} >= ?", [$de->toDateString()])
+            ->whereRaw("{$data} < ?", [$ate->startOfDay()->addDay()->toDateString()]);
     }
 
     public function ehEntrada(): bool
