@@ -31,6 +31,7 @@ O próprio registro é testado (`tests/Unit/RegistroDeDecisoesTest.php`): toda d
 | [0023](0023-reembolso-abate-o-gasto.md)                  | O reembolso abate o gasto, no mês do gasto                             | M8           |
 | [0024](0024-quem-me-deve.md)                             | Quem me deve: partes no gasto, baixa pelo reembolso                    | M8           |
 | [0025](0025-13-salario-pela-data.md)                     | O 13º se separa do salário pela data                                   | M8           |
+| [0026](0026-reserva-do-gemini-e-pergunta-de-por-que.md)  | Modelo reserva do Gemini e pergunta de "por quê"                       | M8           |
 
 ## Quando escrever uma decisão nova
 
