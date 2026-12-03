@@ -40,7 +40,8 @@ class GeminiTest extends TestCase
         $this->travelTo('2026-11-15 10:00:00');
         Sleep::fake();
         Http::preventStrayRequests();
-        config(['assistente.provedor' => 'gemini', 'assistente.gemini.chave' => 'chave-do-google', 'assistente.chave' => null]);
+        // Sem reserva, salvo nos testes dela: cada teste conta exatamente as chamadas que espera.
+        config(['assistente.provedor' => 'gemini', 'assistente.gemini.chave' => 'chave-do-google', 'assistente.chave' => null, 'assistente.gemini.reserva' => null]);
 
         Http::fake(['generativelanguage.googleapis.com/*' => function () {
             $resposta = array_shift($this->respostas) ?? $this->fail('O app chamou a API mais vezes que o esperado.');
@@ -99,6 +100,8 @@ class GeminiTest extends TestCase
 
         $primeira = $this->corpo(0);
         $this->assertStringContainsString('Não some, subtraia', $primeira['systemInstruction']['parts'][0]['text']);
+        // Pergunta de "por quê" pede as consultas que explicam o mês, não só o resumo.
+        $this->assertStringContainsString('buscar_lancamentos das despesas desse mês, ordem "maiores"', $primeira['systemInstruction']['parts'][0]['text']);
         $this->assertSame([['role' => 'user', 'parts' => [
             ['text' => 'Hoje é domingo, 15/11/2026.'],
             ['text' => 'Quanto gastei com mercado em outubro?'],
@@ -224,6 +227,50 @@ class GeminiTest extends TestCase
         $this->apiResponde([['text' => 'Pergunte sobre um mês.']]);
 
         $this->assertSame(SituacaoDaResposta::Respondida, $this->perguntar('Oi')->situacao);
+    }
+
+    /**
+     * @return list<string> o modelo de cada chamada feita, na ordem
+     */
+    private function modelosChamados(): array
+    {
+        return array_map(
+            fn (array $par) => (string) preg_replace('#.*/models/([^:]+):generateContent$#', '$1', $par[0]->url()),
+            Http::recorded()->all(),
+        );
+    }
+
+    public function test_principal_sobrecarregado_a_pergunta_vai_inteira_para_a_reserva(): void
+    {
+        config(['assistente.gemini.reserva' => 'gemini-3.5-flash-lite']);
+        $this->respostas[] = 503;
+        $this->apiResponde([['functionCall' => ['name' => 'resumo_do_mes', 'args' => ['mes' => '2026-10']]]]);
+        $this->apiResponde([['text' => 'Em outubro você gastou R$ 718,90 com mercado.']]);
+
+        $gravada = $this->perguntar('Quanto gastei em outubro?');
+
+        $this->assertSame(SituacaoDaResposta::Respondida, $gravada->situacao);
+        // Uma chance só para o principal; a segunda rodada da mesma resposta não volta para ele.
+        $this->assertSame(['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite'], $this->modelosChamados());
+    }
+
+    public function test_erro_que_nao_e_sobrecarga_nao_passa_para_a_reserva(): void
+    {
+        config(['assistente.gemini.reserva' => 'gemini-3.5-flash-lite']);
+        $this->respostas[] = 429;
+
+        $this->assertStringStartsWith('O limite de uso da API do Gemini', $this->perguntar('Quanto gastei?')->texto);
+        $this->assertSame(['gemini-3.6-flash'], $this->modelosChamados());
+    }
+
+    public function test_reserva_tambem_sobrecarregada_vira_a_mensagem_de_sempre(): void
+    {
+        config(['assistente.gemini.reserva' => 'gemini-3.5-flash-lite']);
+        $this->respostas = [503, 503, 503, 503];
+
+        $this->assertSame('O Gemini está sobrecarregado agora. Tente de novo em alguns minutos.', $this->perguntar('Quanto gastei?')->texto);
+        // O principal uma vez; a reserva com as duas novas tentativas de sempre.
+        $this->assertSame(['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite'], $this->modelosChamados());
     }
 
     public function test_sem_chave_o_assistente_fica_desligado_e_diz_qual_falta(): void

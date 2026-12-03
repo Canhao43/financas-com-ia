@@ -21,6 +21,9 @@ return [
     'gemini' => [
         'chave' => env('GEMINI_API_KEY'),
         'modelo' => env('GEMINI_MODEL', 'gemini-3.6-flash'),
+        // Quando o principal está sobrecarregado (503) ou não responde a tempo, a pergunta vai
+        // para este, mais leve, em vez de virar erro. Vazio: sem reserva.
+        'reserva' => env('GEMINI_MODEL_RESERVA', 'gemini-3.5-flash-lite'),
         'url' => 'https://generativelanguage.googleapis.com/v1beta',
     ],
 

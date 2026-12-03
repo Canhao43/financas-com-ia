@@ -20,6 +20,9 @@ final class Gemini implements ModeloDeIa
     /** Erros em que o modelo se atrapalhou com as ferramentas: tentar de novo costuma resolver. */
     private const array CONFUSO = ['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', 'TOO_MANY_TOOL_CALLS', 'MISSING_THOUGHT_SIGNATURE', 'MALFORMED_RESPONSE'];
 
+    /** O modelo reserva, depois que o principal falhou nesta pergunta. */
+    private ?string $reservaEmUso = null;
+
     public function nome(): string
     {
         return 'Gemini';
@@ -91,24 +94,66 @@ final class Gemini implements ModeloDeIa
      */
     private function enviar(array $corpo): Response
     {
-        $modelo = config()->string('assistente.gemini.modelo');
+        $principal = config()->string('assistente.gemini.modelo');
+        $reserva = config('assistente.gemini.reserva');
+
+        // Com reserva, o principal tem uma chance só: sobrecarregado, a pergunta vai para a reserva
+        // em vez de esperar as novas tentativas. Depois da troca, o resto da pergunta fica na
+        // reserva, para as rodadas de uma mesma resposta não alternarem de modelo.
+        if ($this->reservaEmUso === null && is_string($reserva) && $reserva !== '' && $reserva !== $principal) {
+            try {
+                return $this->post($principal, $corpo, tentarDeNovo: false);
+            } catch (ConnectionException|RequestException $erro) {
+                if (! self::sobrecarga($erro)) {
+                    throw $this->falha($erro, $principal);
+                }
+
+                $this->reservaEmUso = $reserva;
+            }
+        }
+
+        $modelo = $this->reservaEmUso ?? $principal;
 
         try {
-            return Http::baseUrl(config()->string('assistente.gemini.url'))
-                ->withHeaders(['x-goog-api-key' => config()->string('assistente.gemini.chave')])
-                ->acceptJson()
-                ->timeout(config()->integer('assistente.timeout'))
-                // 503 é o "modelo sobrecarregado", que costuma passar em segundos. O 429 da cota
-                // grátis não passa tentando de novo na hora.
-                ->retry([1000, 3000], when: fn (Throwable $erro) => $erro instanceof ConnectionException
-                    || ($erro instanceof RequestException && in_array($erro->response->status(), [500, 503], true)), throw: false)
-                ->post("models/{$modelo}:generateContent", $corpo)
-                ->throw();
-        } catch (ConnectionException $erro) {
-            throw new FalhaDoModelo('Não foi possível falar com o Gemini (sem conexão ou demorou demais). Tente de novo.', previous: $erro);
-        } catch (RequestException $erro) {
-            throw new FalhaDoModelo($this->mensagemDeErro($erro, $modelo), previous: $erro);
+            return $this->post($modelo, $corpo, tentarDeNovo: true);
+        } catch (ConnectionException|RequestException $erro) {
+            throw $this->falha($erro, $modelo);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $corpo
+     *
+     * @throws ConnectionException
+     * @throws RequestException
+     */
+    private function post(string $modelo, array $corpo, bool $tentarDeNovo): Response
+    {
+        $pedido = Http::baseUrl(config()->string('assistente.gemini.url'))
+            ->withHeaders(['x-goog-api-key' => config()->string('assistente.gemini.chave')])
+            ->acceptJson()
+            ->timeout(config()->integer('assistente.timeout'));
+
+        if ($tentarDeNovo) {
+            // 503 é o "modelo sobrecarregado", que costuma passar em segundos. O 429 da cota
+            // grátis não passa tentando de novo na hora.
+            $pedido = $pedido->retry([1000, 3000], when: fn (Throwable $erro) => self::sobrecarga($erro), throw: false);
+        }
+
+        return $pedido->post("models/{$modelo}:generateContent", $corpo)->throw();
+    }
+
+    private static function sobrecarga(Throwable $erro): bool
+    {
+        return $erro instanceof ConnectionException
+            || ($erro instanceof RequestException && in_array($erro->response->status(), [500, 503], true));
+    }
+
+    private function falha(ConnectionException|RequestException $erro, string $modelo): FalhaDoModelo
+    {
+        return $erro instanceof ConnectionException
+            ? new FalhaDoModelo('Não foi possível falar com o Gemini (sem conexão ou demorou demais). Tente de novo.', previous: $erro)
+            : new FalhaDoModelo($this->mensagemDeErro($erro, $modelo), previous: $erro);
     }
 
     /**
