@@ -19,6 +19,7 @@ Não é demonstração: é o app que eu uso para as minhas finanças. Por isso o
 | **M6** | Relatório mensal escrito pelo Claude e conferido contra os números calculados                                    | ✅     |
 | **M7** | Registro de decisões: 20 ADRs, cada um apontando o teste que o prova                                             | ✅     |
 | **M8** | Open Finance pelo Meu Pluggy (contas e cartões, grátis para uso pessoal) e o Gemini como opção ao Claude         | ✅     |
+| **M9** | No celular e na internet: instalável como app, dois usuários com os dados separados, e publicado                 | 🟡     |
 
 ## Como rodar
 
@@ -34,6 +35,8 @@ composer dev              # servidor, fila e Vite
 ```
 
 O app fica em `http://localhost:8000`. No primeiro acesso, ative a autenticação em dois fatores em _Configurações → Segurança_.
+
+No celular, o app se instala pelo menu do navegador ("Instalar app" no Chrome, "Adicionar à Tela de Início" no Safari) e abre pelo ícone, sem a barra do navegador. Precisa de HTTPS, então só depois de publicado.
 
 O assistente e a análise do mês usam o Claude ou o Gemini, escolhido em `IA_PROVEDOR` no `.env`. Claude: a chave da Anthropic em `ANTHROPIC_API_KEY` (modelo padrão: Claude Opus 5.5; para outro, `ANTHROPIC_MODEL`). Gemini: a chave do Google AI Studio em `GEMINI_API_KEY` (modelo padrão: `gemini-3.6-flash`; para outro, `GEMINI_MODEL`). No plano grátis do Gemini, o Google pode usar o que é enviado para melhorar os produtos dele; num projeto com faturamento ativo, não. Sem a chave do provedor escolhido, os dois ficam desligados e o resto do app funciona igual.
 
@@ -84,6 +87,7 @@ O detalhe (contexto, alternativas descartadas, consequências e o teste que prov
 - [**Gemini como segundo provedor**](docs/decisoes/0022-gemini-como-segundo-provedor.md): uma interface, Claude ou Gemini no `.env`, e a privacidade que depende do projeto da chave.
 - [**O reembolso abate o gasto**](docs/decisoes/0023-reembolso-abate-o-gasto.md): o PIX do amigo que pagou a parte dele não é receita; abate a despesa na categoria e no mês do gasto.
 - [**Quem me deve**](docs/decisoes/0024-quem-me-deve.md): a parte de cada pessoa fica no gasto, e o reembolso dela dá a baixa; o app sugere o PIX que paga a parte.
+- [**Instalável no celular, sem service worker**](docs/decisoes/0027-instalavel-no-celular-sem-service-worker.md): abre pelo ícone e sem a barra do navegador, e nenhuma página com dado financeiro fica guardada no aparelho.
 
 ## Stack
 
