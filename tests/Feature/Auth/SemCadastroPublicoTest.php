@@ -7,7 +7,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
-class UsuarioUnicoTest extends TestCase
+/**
+ * Ninguém entra por cadastro na internet: cada pessoa nasce pelo terminal do servidor. Mais de
+ * uma pessoa, cada uma com o banco dela: DoisUsuariosTest.
+ */
+class SemCadastroPublicoTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -21,7 +25,7 @@ class UsuarioUnicoTest extends TestCase
             'password_confirmation' => 'senha-forte-123',
         ])->assertNotFound();
 
-        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('users', 0, 'central');
     }
 
     public function test_comando_cria_o_usuario_ja_verificado(): void
@@ -36,14 +40,5 @@ class UsuarioUnicoTest extends TestCase
         $this->assertSame('caio@example.com', $usuario->email);
         $this->assertNotNull($usuario->email_verified_at);
         $this->assertTrue(Hash::check('senha-forte-123', $usuario->password));
-    }
-
-    public function test_comando_recusa_criar_um_segundo_usuario(): void
-    {
-        User::factory()->create();
-
-        $this->artisan('usuario:criar')->assertFailed();
-
-        $this->assertDatabaseCount('users', 1);
     }
 }

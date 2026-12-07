@@ -12,7 +12,8 @@ Como o app roda em produção, e como subir, fazer backup, restaurar e atualizar
 │  agendador   php artisan schedule:work                    │
 │                └─ todo dia às 03:00: backup:criar         │
 │                                                           │
-│  volume "dados": financas.sqlite · backups/ · rclone.conf │
+│  volume "dados": central.sqlite · usuario-N.sqlite        │
+│                  (um por pessoa) · backups/ · rclone.conf │
 └────────────────────┼──────────────────────────────────────┘
                      │  cifrado com age, enviado pelo rclone
                      ▼
@@ -110,8 +111,7 @@ docker run --rm ghcr.io/canhao43/financas-com-ia php artisan key:generate --show
 nano .env   # cole a chave em APP_KEY e troque seu-nome em SERVER_NAME e APP_URL
 
 docker compose up -d --wait
-docker compose exec app php artisan db:seed --force   # categorias de partida
-docker compose exec app php artisan usuario:criar
+docker compose exec app php artisan usuario:criar   # cada pessoa do app, com o banco dela
 ```
 
 Abra `https://seu-nome.duckdns.org`, entre e ative a autenticação em dois fatores em _Configurações → Segurança_; os códigos de recuperação vão para o mesmo lugar da chave do backup. O painel vai avisar que nenhum backup deu certo ainda: é o passo seguinte.
@@ -141,7 +141,7 @@ docker compose up -d --wait   # recria os containers com o .env novo
 docker compose exec agendador php artisan backup:criar
 ```
 
-A resposta é `Backup financas-AAAA-MM-DD-HHMMSS.sqlite.age enviado (N KB).`, e o arquivo aparece na pasta `financas-backups` do Drive. A partir daí ele roda sozinho todo dia às 3h, e o painel avisa se o último que deu certo passar de 36 horas.
+A resposta é `Backup financas-AAAA-MM-DD-HHMMSS.tar.age enviado (N KB).`, e o arquivo aparece na pasta `financas-backups` do Drive. A partir daí ele roda sozinho todo dia às 3h, e o painel avisa se o último que deu certo passar de 36 horas.
 
 ## 5. Restaurar
 
@@ -150,22 +150,23 @@ Backup que nunca foi restaurado é só uma suposição. Faça o ensaio logo depo
 **Abrir um backup**, no seu PC, com o `.age` baixado do Drive:
 
 ```bash
-age -d -i financas-backup.key -o financas.sqlite financas-AAAA-MM-DD-HHMMSS.sqlite.age
+age -d -i financas-backup.key -o financas.tar financas-AAAA-MM-DD-HHMMSS.tar.age
+mkdir restaurado && tar -xf financas.tar -C restaurado
 ```
 
-O `financas.sqlite` abre em qualquer leitor de SQLite (o DB Browser for SQLite, por exemplo).
+Na pasta `restaurado` ficam o `central.sqlite` (quem entra no app) e um `usuario-N.sqlite` por pessoa (o dado financeiro dela; o N é o `id` na tabela `users` do central). Cada um abre em qualquer leitor de SQLite (o DB Browser for SQLite, por exemplo).
 
-**Pôr de volta no servidor**, com o `financas.sqlite` já copiado para `/opt/financas` (`scp -i ~/.ssh/financas financas.sqlite ubuntu@IP-DA-VM:/opt/financas/`):
+**Pôr de volta no servidor**, com o `financas.tar` já copiado para `/opt/financas` (`scp -i ~/.ssh/financas financas.tar ubuntu@IP-DA-VM:/opt/financas/`):
 
 ```bash
 docker compose stop
 docker compose run --rm --no-deps -T agendador \
-  sh -c 'rm -f /dados/financas.sqlite-wal /dados/financas.sqlite-shm && cat > /dados/financas.sqlite' < financas.sqlite
+  sh -c 'rm -f /dados/*.sqlite /dados/*.sqlite-wal /dados/*.sqlite-shm && tar -x -C /dados' < financas.tar
 docker compose up -d --wait
-rm financas.sqlite
+rm financas.tar
 ```
 
-Os dois cuidados do segundo comando: apagar o `-wal` e o `-shm` do banco antigo, que o SQLite tentaria aplicar por cima do restaurado, e gravar pelo container, como o usuário do app (com `docker cp`, o arquivo ficaria do root e o app não conseguiria escrever nele).
+Os dois cuidados do segundo comando: apagar os bancos em uso com o `-wal` e o `-shm` deles, que o SQLite tentaria aplicar por cima dos restaurados, e gravar pelo container, como o usuário do app (com `docker cp`, os arquivos ficariam do root e o app não conseguiria escrever neles). O pacote volta inteiro: o central e o banco de cada pessoa são do mesmo instante.
 
 ## 6. Atualizar
 
@@ -187,12 +188,12 @@ Se a versão nova estragou dados com uma migration, restaure também o backup qu
 
 ## Quando algo dá errado
 
-| Sintoma                                    | Onde olhar                                                                                                                                                                                                                      |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Qualquer erro                              | `docker compose logs -f app` ou `agendador`                                                                                                                                                                                     |
-| O certificado não sai                      | O DuckDNS ainda não aponta para a VM (`curl "$(cat ~/.duckdns)"` tem que dar `OK`), ou falta a porta 80 na lista de segurança da Oracle ou no `iptables` da VM (passos 1 e 2)                                                   |
-| O site parou depois de mexer no `iptables` | Recarregar o firewall apaga as regras que o Docker criou. `sudo systemctl restart docker` as recria                                                                                                                             |
-| A Oracle parou ou apagou a VM              | Parada: religar no console. Apagada: refazer os passos 1 a 4 e restaurar o backup mais recente do Drive (passo 5). O cron do DuckDNS aponta o nome para o IP novo                                                               |
-| O painel avisa de backup atrasado          | O aviso traz a última falha. Para ver de novo: `docker compose exec agendador php artisan backup:criar`                                                                                                                         |
-| Esqueceu a senha                           | Não há servidor de e-mail configurado, então o "Esqueci a senha" não envia nada. Pelo servidor: `docker compose exec app php artisan tinker` e, dentro dele, `App\Models\User::first()->update(['password' => 'a senha nova'])` |
-| Perdeu o celular do 2FA                    | Os códigos de recuperação mostrados quando o 2FA foi ativado                                                                                                                                                                    |
+| Sintoma                                    | Onde olhar                                                                                                                                                                                                                                                             |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Qualquer erro                              | `docker compose logs -f app` ou `agendador`                                                                                                                                                                                                                            |
+| O certificado não sai                      | O DuckDNS ainda não aponta para a VM (`curl "$(cat ~/.duckdns)"` tem que dar `OK`), ou falta a porta 80 na lista de segurança da Oracle ou no `iptables` da VM (passos 1 e 2)                                                                                          |
+| O site parou depois de mexer no `iptables` | Recarregar o firewall apaga as regras que o Docker criou. `sudo systemctl restart docker` as recria                                                                                                                                                                    |
+| A Oracle parou ou apagou a VM              | Parada: religar no console. Apagada: refazer os passos 1 a 4 e restaurar o backup mais recente do Drive (passo 5). O cron do DuckDNS aponta o nome para o IP novo                                                                                                      |
+| O painel avisa de backup atrasado          | O aviso traz a última falha. Para ver de novo: `docker compose exec agendador php artisan backup:criar`                                                                                                                                                                |
+| Esqueceu a senha                           | Não há servidor de e-mail configurado, então o "Esqueci a senha" não envia nada. Pelo servidor: `docker compose exec app php artisan tinker` e, dentro dele, `App\Models\User::where('email', 'seu@email.com')->firstOrFail()->update(['password' => 'a senha nova'])` |
+| Perdeu o celular do 2FA                    | Os códigos de recuperação mostrados quando o 2FA foi ativado                                                                                                                                                                                                           |

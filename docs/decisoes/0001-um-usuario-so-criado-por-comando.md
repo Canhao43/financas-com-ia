@@ -1,6 +1,6 @@
 # 0001 — Um usuário só, criado por comando
 
-**Marco:** M0
+**Marco:** M0 · revista no M9 pela [0028](0028-um-banco-por-pessoa.md): o app passou a ter mais de uma pessoa, cada uma com o banco dela. O resto continua valendo.
 
 ## Contexto
 
@@ -9,7 +9,7 @@ O app guarda o dado financeiro real de uma pessoa e vai ficar na internet. O kit
 ## Decisão
 
 - Sem cadastro público: o cadastro e a verificação de e-mail saíram pela ferramenta do próprio kit, que apaga tela, rota, ação e testes juntos.
-- O usuário é criado no servidor por `php artisan usuario:criar`, já verificado, com senha de pelo menos 12 caracteres, com letras e números. O comando recusa criar um segundo.
+- O usuário é criado no servidor por `php artisan usuario:criar`, já verificado, com senha de pelo menos 12 caracteres, com letras e números. O comando recusava criar um segundo, até a 0028.
 - Ficam a autenticação em dois fatores, as passkeys, a confirmação de senha e a recuperação de senha.
 - A conta não se exclui pela interface.
 - O seed padrão não cria usuário.
@@ -24,13 +24,12 @@ O app guarda o dado financeiro real de uma pessoa e vai ficar na internet. O kit
 ## Consequências
 
 - Enquanto não houver e-mail configurado, a senha esquecida é trocada pelo `tinker` no servidor (roteiro em `docs/deploy.md`).
-- Um segundo usuário exigiria rever a decisão: nenhuma tabela do domínio é separada por usuário.
+- Um segundo usuário exigiria rever a decisão: nenhuma tabela do domínio é separada por usuário. Revista na 0028, com um banco por pessoa.
 
 ## Como é verificado
 
-- `UsuarioUnicoTest::test_nao_existe_cadastro_publico`
-- `UsuarioUnicoTest::test_comando_cria_o_usuario_ja_verificado`
-- `UsuarioUnicoTest::test_comando_recusa_criar_um_segundo_usuario`
+- `SemCadastroPublicoTest::test_nao_existe_cadastro_publico`
+- `SemCadastroPublicoTest::test_comando_cria_o_usuario_ja_verificado`
 - `SeedersTest::test_seed_padrao_nao_cria_usuario`
 - `SeedersTest::test_demonstracao_nao_roda_em_producao`
 - `ProfileUpdateTest::test_a_conta_nao_pode_ser_excluida_pela_interface`

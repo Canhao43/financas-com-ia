@@ -15,21 +15,24 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Mockery\MockInterface;
 use PDO;
+use PharData;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\BancosEmArquivo;
 use Tests\TestCase;
 
 /**
  * VACUUM INTO não roda dentro de transação, e o RefreshDatabase põe cada teste numa:
- * por isso aqui o banco é recriado a cada teste.
+ * por isso aqui o banco é recriado a cada teste. Cada pessoa tem o banco num arquivo, como no
+ * servidor: o backup leva o central e o de cada uma.
  *
  * O age e o rclone são de mentira. O age só copia o arquivo, para o teste conseguir abrir o
  * "cifrado" e conferir o conteúdo. Os de verdade rodam no teste da imagem Docker, no CI.
  */
 class BackupTest extends TestCase
 {
-    use DatabaseMigrations;
+    use BancosEmArquivo, DatabaseMigrations;
 
-    private const string ARQUIVO = 'financas-2026-11-01-030000.sqlite.age';
+    private const string ARQUIVO = 'financas-2026-11-01-030000.tar.age';
 
     private string $pasta;
 
@@ -74,38 +77,66 @@ class BackupTest extends TestCase
     }
 
     /**
+     * Arquivos e pastas: a pasta com as cópias sem cifra também não pode sobrar.
+     *
      * @return list<string>
      */
     private function arquivosNaPasta(): array
     {
-        return collect(File::files($this->pasta))->map->getFilename()->sort()->values()->all();
+        return collect(File::glob("{$this->pasta}/*"))->map(fn (string $caminho) => basename($caminho))->sort()->values()->all();
     }
 
     private function criarCopiaAntiga(string $dia): void
     {
         File::ensureDirectoryExists($this->pasta);
-        File::put("{$this->pasta}/financas-{$dia}-030000.sqlite.age", 'cifrado');
+        File::put("{$this->pasta}/financas-{$dia}-030000.tar.age", 'cifrado');
     }
 
-    public function test_copia_cifra_e_envia_para_fora_do_servidor(): void
+    /**
+     * O age de mentira só copiou: o "cifrado" é o pacote, e dá para abrir cada banco dele.
+     *
+     * @return array<string, PDO> nome do arquivo no pacote => banco
+     */
+    private function abrirPacote(string $cifrada): array
     {
-        Conta::factory()->create(['nome' => 'Conta fictícia']);
+        $aberto = "{$this->pasta}/aberto";
+        File::copy($cifrada, "{$this->pasta}/pacote.tar");
+        $tar = new PharData("{$this->pasta}/pacote.tar");
+        $tar->extractTo($aberto);
+        unset($tar);
+
+        return collect(File::files($aberto))
+            ->mapWithKeys(fn ($arquivo) => [$arquivo->getFilename() => new PDO("sqlite:{$arquivo->getPathname()}")])
+            ->all();
+    }
+
+    public function test_copia_os_bancos_de_todo_mundo_cifra_e_envia_para_fora_do_servidor(): void
+    {
+        $ana = $this->pessoaComBanco(['email' => 'ana@example.com']);
+        $this->noBancoDe($ana, fn () => Conta::factory()->create(['nome' => 'Conta da Ana']));
+        $bia = $this->pessoaComBanco(['email' => 'bia@example.com']);
+        $this->noBancoDe($bia, fn () => Conta::factory()->create(['nome' => 'Conta da Bia']));
 
         $this->artisan('backup:criar')->assertSuccessful();
 
         $cifrada = "{$this->pasta}/".self::ARQUIVO;
         Process::assertRan(fn (PendingProcess $p) => $p->command === [
             'age', '--encrypt', '--recipient', 'age1chavedeteste', '--output', $cifrada,
-            "{$this->pasta}/financas-2026-11-01-030000.sqlite",
+            "{$this->pasta}/financas-2026-11-01-030000.tar",
         ]);
         Process::assertRan(fn (PendingProcess $p) => $p->command === [
             'rclone', 'copyto', $cifrada, 'remoto:financas/'.self::ARQUIVO,
         ]);
 
-        // O age de mentira só copiou: dá para abrir e ver que o banco inteiro foi junto.
-        $copia = new PDO("sqlite:{$cifrada}");
-        $this->assertSame('Conta fictícia', $copia->query('select nome from contas')?->fetchColumn());
-        $copia = null;
+        $bancos = $this->abrirPacote($cifrada);
+        $this->assertEqualsCanonicalizing(
+            [BackupDoBanco::CENTRAL, "usuario-{$ana->id}.sqlite", "usuario-{$bia->id}.sqlite"],
+            array_keys($bancos),
+        );
+        $this->assertSame(2, (int) $bancos[BackupDoBanco::CENTRAL]->query('select count(*) from users')?->fetchColumn());
+        $this->assertSame('Conta da Ana', $bancos["usuario-{$ana->id}.sqlite"]->query('select nome from contas')?->fetchColumn());
+        $this->assertSame('Conta da Bia', $bancos["usuario-{$bia->id}.sqlite"]->query('select nome from contas')?->fetchColumn());
+        $bancos = [];
 
         $registro = Backup::query()->sole();
         $this->assertTrue($registro->sucesso);
@@ -115,6 +146,8 @@ class BackupTest extends TestCase
 
     public function test_a_copia_sem_cifra_nao_sobra_no_disco(): void
     {
+        $this->pessoaComBanco();
+
         $this->artisan('backup:criar')->assertSuccessful();
 
         $this->assertSame([self::ARQUIVO], $this->arquivosNaPasta());
@@ -122,6 +155,7 @@ class BackupTest extends TestCase
 
     public function test_se_o_age_falha_nada_e_enviado_e_nada_sobra(): void
     {
+        $this->pessoaComBanco();
         $this->falhaDo = 'age';
 
         $this->artisan('backup:criar')
@@ -154,6 +188,7 @@ class BackupTest extends TestCase
 
         Process::assertNothingRan();
         $this->assertSame('Cópia corrompida.', Backup::query()->sole()->erro);
+        $this->assertSame([], $this->arquivosNaPasta());
     }
 
     /**
@@ -190,8 +225,8 @@ class BackupTest extends TestCase
         $this->artisan('backup:criar')->assertSuccessful();
 
         $this->assertSame([
-            'financas-2026-10-30-030000.sqlite.age',
-            'financas-2026-10-31-030000.sqlite.age',
+            'financas-2026-10-30-030000.tar.age',
+            'financas-2026-10-31-030000.tar.age',
             self::ARQUIVO,
             'leia-me.txt',
         ], $this->arquivosNaPasta());

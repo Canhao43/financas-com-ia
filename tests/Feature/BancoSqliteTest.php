@@ -4,11 +4,12 @@ namespace Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
  * Os testes rodam com o banco em memória, que ignora o modo WAL. Aqui o banco é um arquivo,
- * como em produção.
+ * como em produção: o central e o de cada pessoa.
  */
 class BancoSqliteTest extends TestCase
 {
@@ -21,11 +22,6 @@ class BancoSqliteTest extends TestCase
         $this->arquivo = storage_path('framework/testing/banco-'.uniqid().'.sqlite');
         File::ensureDirectoryExists(dirname($this->arquivo));
         touch($this->arquivo);
-
-        config(['database.connections.arquivo' => [
-            ...config('database.connections.sqlite'),
-            'database' => $this->arquivo,
-        ]]);
     }
 
     protected function tearDown(): void
@@ -36,11 +32,25 @@ class BancoSqliteTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_o_banco_em_arquivo_abre_em_wal_e_espera_quando_esta_ocupado(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function conexoes(): array
     {
-        $conexao = DB::connection('arquivo');
+        return ['central' => ['central'], 'dados de uma pessoa' => ['dados']];
+    }
 
-        $this->assertSame('wal', $conexao->selectOne('pragma journal_mode')->journal_mode);
-        $this->assertSame(5000, $conexao->selectOne('pragma busy_timeout')->timeout);
+    #[DataProvider('conexoes')]
+    public function test_o_banco_em_arquivo_abre_em_wal_e_espera_quando_esta_ocupado(string $conexao): void
+    {
+        config(['database.connections.arquivo' => [
+            ...config("database.connections.{$conexao}"),
+            'database' => $this->arquivo,
+        ]]);
+
+        $banco = DB::connection('arquivo');
+
+        $this->assertSame('wal', $banco->selectOne('pragma journal_mode')->journal_mode);
+        $this->assertSame(5000, $banco->selectOne('pragma busy_timeout')->timeout);
     }
 }

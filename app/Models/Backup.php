@@ -11,6 +11,9 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['arquivo', 'sucesso', 'tamanho', 'erro'])]
 class Backup extends Model
 {
+    // O backup é do app todo (todos os bancos), então o registro dele fica no central.
+    protected $connection = 'central';
+
     protected $table = 'backups';
 
     /**

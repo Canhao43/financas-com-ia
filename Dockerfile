@@ -75,8 +75,7 @@ RUN useradd --create-home financas \
 ENV APP_ENV=production \
     APP_DEBUG=false \
     LOG_CHANNEL=stderr \
-    DB_CONNECTION=sqlite \
-    DB_DATABASE=/dados/financas.sqlite \
+    DB_DATABASE=/dados/central.sqlite \
     SESSION_SECURE_COOKIE=true \
     QUEUE_CONNECTION=sync \
     BACKUP_PASTA=/dados/backups \

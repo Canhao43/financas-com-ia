@@ -6,6 +6,9 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
+    // Banco central: quem pode entrar, sessões, cache, fila e backups (docs/decisoes/0028).
+    protected $connection = 'central';
+
     /**
      * Run the migrations.
      */

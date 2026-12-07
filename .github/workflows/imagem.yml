@@ -72,9 +72,17 @@ jobs:
 
       - name: O banco foi migrado na subida, e as categorias de partida entram
         run: |
-          docker compose exec -T app php artisan migrate:status | grep 'create_backups_table' | grep -q 'Ran'
-          docker compose exec -T app php artisan db:seed --force
-          test "$(docker compose exec -T app php -r 'echo (new PDO("sqlite:/dados/financas.sqlite"))->query("select count(*) from categorias")->fetchColumn();')" -gt 0
+          # Consulta um banco de dentro do container, pelo PHP da imagem.
+          sql() { docker compose exec -T app php -r 'echo (new PDO("sqlite:".$argv[1]))->query($argv[2])->fetchColumn();' -- "$1" "$2"; }
+          docker compose exec -T app php artisan migrate:status --database=central --path=database/migrations/central | grep 'create_backups_table' | grep -q 'Ran'
+          # A pessoa nasce com o banco dela, já com as categorias de partida: o que o usuario:criar
+          # faz, sem as perguntas do terminal.
+          docker compose exec -T app php artisan tinker --execute 'app(App\Bancos\BancoDoUsuario::class)->criar(App\Models\User::forceCreate(["name" => "Teste", "email" => "teste@example.com", "password" => "senha-antiga-123", "email_verified_at" => now()]));'
+          test "$(sql /dados/usuario-1.sqlite 'select count(*) from categorias')" -gt 0
+          # O central fica sem dado financeiro.
+          test "$(sql /dados/central.sqlite "select count(*) from sqlite_master where name = 'contas'")" = "0"
+          # E a próxima subida migra os dois sem refazer nada.
+          docker compose exec -T app php artisan bancos:migrar | grep -c 'Nothing to migrate' | grep -q '^2$'
 
       - name: Backup de verdade, e a volta dele
         run: |
@@ -83,10 +91,15 @@ jobs:
           docker compose cp "agendador:/dados/destino-de-teste/$arquivo" backup.age
           # O que sai do servidor está cifrado...
           head -c 21 backup.age | grep -q 'age-encryption.org/v1'
-          # ...e a chave privada abre um banco inteiro, com as tabelas do app.
-          age -d -i chave.txt -o restaurado.sqlite backup.age
-          test "$(sqlite3 restaurado.sqlite 'pragma integrity_check')" = "ok"
-          test "$(sqlite3 restaurado.sqlite 'select count(*) from migrations')" -gt 0
+          # ...e a chave privada abre o pacote: o banco central e o de cada pessoa, inteiros.
+          age -d -i chave.txt -o financas.tar backup.age
+          mkdir restaurado && tar -xf financas.tar -C restaurado
+          test "$(ls restaurado | tr '\n' ' ')" = "central.sqlite usuario-1.sqlite "
+          for banco in restaurado/*.sqlite; do
+            test "$(sqlite3 "$banco" 'pragma integrity_check')" = "ok"
+            test "$(sqlite3 "$banco" 'select count(*) from migrations')" -gt 0
+          done
+          test "$(sqlite3 restaurado/usuario-1.sqlite 'select count(*) from categorias')" -gt 0
           docker compose exec -T agendador php artisan schedule:list | grep -q 'backup:criar'
 
       - name: Restaura com os comandos do docs/deploy.md
@@ -94,24 +107,22 @@ jobs:
           # O backup foi feito antes de existir o registro dele: depois de restaurar, a tabela
           # volta vazia. É a prova de que o banco em uso foi trocado pelo do backup.
           backups() {
-            docker compose exec -T app php -r 'echo (new PDO("sqlite:/dados/financas.sqlite"))->query("select count(*) from backups")->fetchColumn();'
+            docker compose exec -T app php -r 'echo (new PDO("sqlite:/dados/central.sqlite"))->query("select count(*) from backups")->fetchColumn();'
           }
           test "$(backups)" = "1"
-          cp restaurado.sqlite financas.sqlite
           docker compose stop
           docker compose run --rm --no-deps -T agendador \
-            sh -c 'rm -f /dados/financas.sqlite-wal /dados/financas.sqlite-shm && cat > /dados/financas.sqlite' < financas.sqlite
+            sh -c 'rm -f /dados/*.sqlite /dados/*.sqlite-wal /dados/*.sqlite-shm && tar -x -C /dados' < financas.tar
           docker compose up -d --wait
           test "$(backups)" = "0"
-          # E o app continua conseguindo escrever no banco restaurado.
+          # E o app continua conseguindo escrever nos bancos restaurados.
           docker compose exec -T agendador php artisan backup:criar
 
       - name: Troca a senha pelo tinker, como no docs/deploy.md
         run: |
           tinker() { docker compose exec -T app php artisan tinker --execute "$1"; }
-          tinker 'App\Models\User::forceCreate(["name" => "Teste", "email" => "teste@example.com", "password" => "senha-antiga-123", "email_verified_at" => now()]);'
-          tinker "App\Models\User::first()->update(['password' => 'a senha nova']);"
-          resultado=$(tinker "echo Illuminate\Support\Facades\Hash::check('a senha nova', App\Models\User::first()->password) ? 'trocada' : 'igual';")
+          tinker "App\Models\User::where('email', 'teste@example.com')->firstOrFail()->update(['password' => 'a senha nova']);"
+          resultado=$(tinker "echo Illuminate\Support\Facades\Hash::check('a senha nova', App\Models\User::where('email', 'teste@example.com')->firstOrFail()->password) ? 'trocada' : 'igual';")
           echo "$resultado"
           test "$resultado" = "trocada"
 

@@ -28,11 +28,12 @@ Precisa de PHP 8.4, Composer e Node.
 ```bash
 git clone https://github.com/Canhao43/financas-com-ia.git
 cd financas-com-ia
-composer setup            # dependências, .env, chave, migrations e build do front
-php artisan db:seed       # categorias de partida; rodar de novo só cria as que faltam
-php artisan usuario:criar # o único usuário do app — não existe cadastro público
+composer setup            # dependências, .env, chave, bancos e build do front
+php artisan usuario:criar # cada pessoa do app, com o banco dela — não existe cadastro público
 composer dev              # servidor, fila e Vite
 ```
+
+Cada pessoa tem o próprio arquivo de banco, ao lado do banco central (o de quem entra). Migration nova se aplica com `php artisan bancos:migrar`, que passa pelo central e pelo banco de cada pessoa. Quem usava o app antes disso, com tudo num arquivo só, roda uma vez `php artisan bancos:separar`: ele guarda uma cópia do banco antigo ao lado e separa o dado financeiro no banco da pessoa.
 
 O app fica em `http://localhost:8000`. No primeiro acesso, ative a autenticação em dois fatores em _Configurações → Segurança_.
 
@@ -51,7 +52,7 @@ Uma imagem Docker com FrankenPHP (HTTPS automático pelo Caddy) e SQLite, public
 ## Princípios
 
 - **Dado real nunca entra no repositório.** Seeds e testes usam dado fictício; extrato e banco ficam fora do Git.
-- **Um usuário só, criado no servidor.** Sem formulário de cadastro que qualquer um na internet alcance.
+- **Cada pessoa criada no servidor, com o banco dela.** Sem formulário de cadastro que qualquer um na internet alcance, e o dado de uma pessoa nem está no arquivo que a outra abre.
 - **A IA não faz conta, e o app confere.** O Claude só consulta: as ferramentas devolvem os valores já calculados e formatados, e todo valor em reais ou porcentagem da resposta é comparado com o que as consultas devolveram. O que não saiu de nenhuma aparece marcado como "sem fonte". Na análise do mês, o Claude recebe a lista exata do que não bateu e reescreve uma vez antes de o aviso aparecer, e a análise avisa quando os números do mês mudam depois dela.
 - **O assistente só lê.** Nenhuma ferramenta grava, apaga ou envia nada: um texto malicioso num extrato importado pode, no máximo, confundir uma resposta.
 - **Um cálculo só para cada número.** O relatório, o painel e o assistente leem os totais do mesmo serviço, então nunca discordam. Transferência entre contas, como o pagamento da fatura, fica fora de receitas e despesas: a compra no cartão já é o gasto.
@@ -88,6 +89,7 @@ O detalhe (contexto, alternativas descartadas, consequências e o teste que prov
 - [**O reembolso abate o gasto**](docs/decisoes/0023-reembolso-abate-o-gasto.md): o PIX do amigo que pagou a parte dele não é receita; abate a despesa na categoria e no mês do gasto.
 - [**Quem me deve**](docs/decisoes/0024-quem-me-deve.md): a parte de cada pessoa fica no gasto, e o reembolso dela dá a baixa; o app sugere o PIX que paga a parte.
 - [**Instalável no celular, sem service worker**](docs/decisoes/0027-instalavel-no-celular-sem-service-worker.md): abre pelo ícone e sem a barra do navegador, e nenhuma página com dado financeiro fica guardada no aparelho.
+- [**Um banco por pessoa**](docs/decisoes/0028-um-banco-por-pessoa.md): cada pessoa num arquivo SQLite, o login num banco central; o isolamento não depende de cada consulta lembrar de filtrar.
 
 ## Stack
 

@@ -1,6 +1,6 @@
 # 0010 — Backup diário, cifrado com chave pública, fora do servidor
 
-**Marco:** M3
+**Marco:** M3 · no M9, o backup passou a levar o banco de cada pessoa num pacote só ([0028](0028-um-banco-por-pessoa.md))
 
 ## Contexto
 
@@ -33,7 +33,7 @@ O banco é um arquivo num servidor só (ver [0009](0009-sqlite-em-producao.md)),
 
 ## Como é verificado
 
-- `BackupTest::test_copia_cifra_e_envia_para_fora_do_servidor`
+- `BackupTest::test_copia_os_bancos_de_todo_mundo_cifra_e_envia_para_fora_do_servidor`
 - `BackupTest::test_a_copia_sem_cifra_nao_sobra_no_disco`
 - `BackupTest::test_copia_que_nao_passa_na_conferencia_nao_e_cifrada_nem_enviada`
 - `BackupTest::test_a_conferencia_aceita_a_copia_boa_e_recusa_a_que_nao_serve`

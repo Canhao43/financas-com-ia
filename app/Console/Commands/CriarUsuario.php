@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Bancos\BancoDoUsuario;
 use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
@@ -11,29 +12,24 @@ use function Laravel\Prompts\password;
 use function Laravel\Prompts\text;
 
 /**
- * O app é de uma pessoa só e não tem cadastro público: o usuário nasce por aqui,
- * no terminal do servidor, e não por um formulário que qualquer um na internet alcança.
+ * O app não tem cadastro público: cada pessoa nasce por aqui, no terminal do servidor, e não por
+ * um formulário que qualquer um na internet alcança. Junto com ela nasce o banco dela, separado
+ * do das outras (docs/decisoes/0028).
  */
 class CriarUsuario extends Command
 {
     protected $signature = 'usuario:criar';
 
-    protected $description = 'Cria o usuário do app (não existe cadastro público)';
+    protected $description = 'Cria uma pessoa no app, com o banco dela (não existe cadastro público)';
 
-    public function handle(): int
+    public function handle(BancoDoUsuario $banco): int
     {
-        if (User::query()->exists()) {
-            $this->error('Já existe um usuário. Este app é de uma pessoa só.');
-
-            return self::FAILURE;
-        }
-
         $nome = text('Nome', required: true);
-        $email = text('E-mail', required: true, validate: fn (string $valor) => $this->erro('email', $valor, ['email']));
+        $email = text('E-mail', required: true, validate: fn (string $valor) => $this->erro('email', $valor, ['email', 'unique:central.users,email']));
         $senha = password('Senha (mínimo de 12 caracteres, com letras e números)', required: true,
             validate: fn (string $valor) => $this->erro('senha', $valor, [Password::min(12)->letters()->numbers()]));
 
-        User::query()->forceCreate([
+        $usuario = User::query()->forceCreate([
             'name' => $nome,
             'email' => $email,
             'password' => $senha,
@@ -41,7 +37,9 @@ class CriarUsuario extends Command
             'email_verified_at' => now(),
         ]);
 
-        $this->info("Usuário {$email} criado. Ative a autenticação em dois fatores no primeiro acesso.");
+        $banco->criar($usuario);
+
+        $this->info("Usuário {$email} criado, com o banco dele. Ative a autenticação em dois fatores no primeiro acesso.");
 
         return self::SUCCESS;
     }
