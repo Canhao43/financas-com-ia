@@ -33,6 +33,10 @@ class User extends Authenticatable implements PasskeyUser
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
 
+    // Quem pode entrar fica no banco central. O dado financeiro de cada um fica num arquivo
+    // próprio, aberto depois do login (App\Bancos\BancoDoUsuario).
+    protected $connection = 'central';
+
     /**
      * Get the attributes that should be cast.
      *

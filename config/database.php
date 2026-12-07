@@ -17,7 +17,13 @@ return [
     |
     */
 
-    'default' => env('DB_CONNECTION', 'sqlite'),
+    // Fixo, e não pelo .env: tudo o que não diz a conexão (os models do domínio, as validações,
+    // o DB::) cai no banco da pessoa que entrou. O que é do app todo diz "central".
+    'default' => 'dados',
+
+    // Onde fica o banco de cada pessoa (usuario-{id}.sqlite). Padrão: a pasta do banco central.
+    // ":memory:" (nos testes): toda pessoa usa o banco em memória da conexão "dados".
+    'pasta_dos_usuarios' => env('DB_PASTA_DOS_USUARIOS', dirname((string) env('DB_DATABASE', database_path('database.sqlite')))),
 
     /*
     |--------------------------------------------------------------------------
@@ -32,7 +38,9 @@ return [
 
     'connections' => [
 
-        'sqlite' => [
+        // O que é do app todo: quem pode entrar (usuários, passkeys, sessões), cache, fila e o
+        // registro dos backups. Nenhum dado financeiro (ver docs/decisoes/0028).
+        'central' => [
             'driver' => 'sqlite',
             'url' => env('DB_URL'),
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
@@ -43,7 +51,23 @@ return [
             'busy_timeout' => 5000,
             // WAL: a leitura não espera a escrita terminar, e o backup lê sem travar o site.
             'journal_mode' => 'wal',
-            // Fica o padrão (FULL): trocar durabilidade por velocidade não vale com um usuário só.
+            // Fica o padrão (FULL): trocar durabilidade por velocidade não vale com poucos usuários.
+            'synchronous' => null,
+            'transaction_mode' => 'DEFERRED',
+        ],
+
+        // O dado financeiro de uma pessoa. App\Bancos\BancoDoUsuario aponta esta conexão para o
+        // arquivo de quem entrou. Antes disso, não aponta para arquivo nenhum: uma consulta sem
+        // ninguém logado falha, em vez de cair no banco de outra pessoa.
+        'dados' => [
+            'driver' => 'sqlite',
+            // Arquivo que não existe, de propósito: o erro diz o motivo ("...nenhum-usuario-entrou").
+            // Sem variável no .env: nos testes, quem troca por ":memory:" é o tests/TestCase.php.
+            'database' => storage_path('framework/nenhum-usuario-entrou.sqlite'),
+            'prefix' => '',
+            'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
+            'busy_timeout' => 5000,
+            'journal_mode' => 'wal',
             'synchronous' => null,
             'transaction_mode' => 'DEFERRED',
         ],

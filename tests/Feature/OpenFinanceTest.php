@@ -8,6 +8,7 @@ use App\Enums\TipoConta;
 use App\Models\Conta;
 use App\Models\Importacao;
 use App\Models\Lancamento;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -44,6 +45,9 @@ class OpenFinanceTest extends TestCase
             'openfinance.client_secret' => 'segredo-de-teste',
             'openfinance.itens' => ['item-1'],
         ]);
+
+        // No terminal não há login: com uma pessoa só no app, o banco aberto é o dela.
+        User::factory()->create(['email' => 'caio@example.com']);
 
         $this->corrente = Conta::factory()->create(['nome' => 'Nubank', 'tipo' => TipoConta::Corrente, 'saldo_inicial' => 0]);
         $this->cartao = Conta::factory()->create(['nome' => 'Cartão Nubank', 'tipo' => TipoConta::CartaoDeCredito, 'saldo_inicial' => 0]);
@@ -383,6 +387,21 @@ class OpenFinanceTest extends TestCase
 
         $this->assertSame([], $this->valores($this->corrente));
         $this->assertCount(3, $this->valores($this->cartao));
+    }
+
+    public function test_com_duas_pessoas_no_app_o_comando_pergunta_de_quem_e_o_banco(): void
+    {
+        User::factory()->create(['email' => 'mae@example.com']);
+
+        $this->artisan('openfinance:sincronizar')
+            ->expectsOutputToContain('diga de quem é o banco com --usuario=e-mail')
+            ->assertFailed();
+
+        $this->artisan('openfinance:sincronizar', ['--usuario' => 'ninguem@example.com'])
+            ->expectsOutputToContain('Não existe usuário com o e-mail ninguem@example.com')
+            ->assertFailed();
+
+        Http::assertNothingSent();
     }
 
     public function test_sem_configuracao_diz_o_que_falta(): void

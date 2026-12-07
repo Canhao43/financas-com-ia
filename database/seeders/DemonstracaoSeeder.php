@@ -2,18 +2,21 @@
 
 namespace Database\Seeders;
 
+use App\Bancos\BancoDoUsuario;
 use App\Enums\TipoCategoria;
 use App\Enums\TipoConta;
 use App\Models\Categoria;
 use App\Models\Conta;
 use App\Models\Lancamento;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use RuntimeException;
 
 /**
- * Dados fictícios para ver o app funcionando: duas contas e três meses de lançamentos.
- * Uso: php artisan db:seed --class=DemonstracaoSeeder
+ * Dados fictícios para ver o app funcionando: duas contas e três meses de lançamentos, no banco
+ * da única pessoa do app.
+ * Uso: php artisan usuario:criar, e depois php artisan db:seed --class=DemonstracaoSeeder
  */
 class DemonstracaoSeeder extends Seeder
 {
@@ -22,6 +25,12 @@ class DemonstracaoSeeder extends Seeder
         if (app()->isProduction()) {
             throw new RuntimeException('Dados de demonstração não entram em produção.');
         }
+
+        $usuarios = User::query()->get();
+        if ($usuarios->count() !== 1) {
+            throw new RuntimeException('A demonstração vai para o banco da única pessoa do app: crie uma, e só uma, com php artisan usuario:criar.');
+        }
+        app(BancoDoUsuario::class)->abrir($usuarios->sole());
 
         $this->call(CategoriaPadraoSeeder::class);
 

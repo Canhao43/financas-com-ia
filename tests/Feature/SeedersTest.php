@@ -20,7 +20,7 @@ class SeedersTest extends TestCase
     {
         $this->seed();
 
-        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('users', 0, 'central');
         $this->assertGreaterThan(0, Categoria::query()->count());
         $this->assertDatabaseHas('categorias', ['nome' => 'Transferência entre contas', 'tipo' => 'transferencia']);
     }
@@ -37,13 +37,23 @@ class SeedersTest extends TestCase
 
     public function test_demonstracao_gera_dados_ficticios(): void
     {
+        User::factory()->create();
+
         $this->seed(DemonstracaoSeeder::class);
 
         $this->assertSame(2, Conta::query()->count());
         $this->assertSame(27, Lancamento::query()->count());
         // O pagamento da fatura sai de uma conta e entra na outra: as duas pontas existem.
         $this->assertSame(0, (int) Lancamento::query()->whereRelation('categoria', 'tipo', 'transferencia')->sum('valor'));
-        $this->assertSame(0, User::query()->count());
+        // Nenhum usuário de senha conhecida: a demonstração usa a pessoa que já existia.
+        $this->assertSame(1, User::query()->count());
+    }
+
+    public function test_demonstracao_pede_uma_pessoa_para_saber_de_quem_e_o_banco(): void
+    {
+        $this->expectExceptionMessage('crie uma, e só uma, com php artisan usuario:criar');
+
+        $this->seed(DemonstracaoSeeder::class);
     }
 
     public function test_demonstracao_nao_roda_em_producao(): void

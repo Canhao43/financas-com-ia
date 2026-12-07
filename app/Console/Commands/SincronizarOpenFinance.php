@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Bancos\AbreOBancoPeloTerminal;
+use App\Bancos\BancoDoUsuario;
 use App\Enums\StatusImportacao;
 use App\Importacao\Importador;
 use App\Models\Conta;
@@ -20,16 +22,23 @@ use Illuminate\Console\Command;
  */
 class SincronizarOpenFinance extends Command
 {
+    use AbreOBancoPeloTerminal;
+
     /** O nome que a importação ganha na lista. Também marca de onde ela veio. */
     public const string ORIGEM = 'Open Finance (Pluggy)';
 
     protected $signature = 'openfinance:sincronizar
+        {--usuario= : E-mail de quem recebe os lançamentos (obrigatório com mais de uma pessoa no app)}
         {--desde= : Na primeira sincronização de cada conta, buscar a partir desta data (AAAA-MM-DD)}';
 
     protected $description = 'Traz os lançamentos das contas e dos cartões conectados no Meu Pluggy (Open Finance)';
 
-    public function handle(Pluggy $pluggy, Importador $importador): int
+    public function handle(Pluggy $pluggy, Importador $importador, BancoDoUsuario $banco): int
     {
+        if ($this->abrirBancoDoUsuario($banco) === null) {
+            return self::FAILURE;
+        }
+
         if (! $pluggy->configurado()) {
             $this->error('O Open Finance não está configurado: falta PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET ou PLUGGY_ITEMS no .env.');
 

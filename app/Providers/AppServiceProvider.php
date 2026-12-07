@@ -6,11 +6,13 @@ use Anthropic\Client;
 use App\Assistente\Claude;
 use App\Assistente\Gemini;
 use App\Assistente\ModeloDeIa;
+use App\Models\Passkey;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Passkeys\Passkeys;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -38,6 +40,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        // A passkey serve para entrar, antes de haver banco aberto: mora no central.
+        Passkeys::usePasskeyModel(Passkey::class);
     }
 
     /**
