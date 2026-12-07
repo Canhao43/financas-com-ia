@@ -39,10 +39,11 @@ services:
         command: ['php', 'artisan', 'schedule:work']
         volumes:
             - dados:/dados
-        # Saudável = o app sobe com a configuração de produção e enxerga o banco migrado.
-        # Precisa existir: o "up --wait" recusa serviço com a checagem desligada.
+        # Saudável = o app sobe com a configuração de produção e enxerga o banco central migrado.
+        # O central, porque a conexão padrão só abre o banco de alguém depois do login
+        # (docs/decisoes/0028). Precisa existir: o "up --wait" recusa serviço com a checagem desligada.
         healthcheck:
-            test: ['CMD', 'php', 'artisan', 'migrate:status']
+            test: ['CMD', 'php', 'artisan', 'migrate:status', '--database=central', '--path=database/migrations/central']
             interval: 5m
             timeout: 30s
             start_period: 2m
