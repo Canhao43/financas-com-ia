@@ -34,6 +34,7 @@ O próprio registro é testado (`tests/Unit/RegistroDeDecisoesTest.php`): toda d
 | [0026](0026-reserva-do-gemini-e-pergunta-de-por-que.md)  | Modelo reserva do Gemini e pergunta de "por quê"                       | M8           |
 | [0027](0027-instalavel-no-celular-sem-service-worker.md) | Instalável no celular, sem service worker                              | M9           |
 | [0028](0028-um-banco-por-pessoa.md)                      | Um banco por pessoa                                                    | M9           |
+| [0029](0029-open-finance-e-ia-por-pessoa.md)             | Open Finance e IA por pessoa                                           | M9           |
 
 ## Quando escrever uma decisão nova
 

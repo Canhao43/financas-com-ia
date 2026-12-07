@@ -1,6 +1,6 @@
 # 0021 — Open Finance pelo Meu Pluggy, pela mesma importação do OFX
 
-**Marco:** M8
+**Marco:** M8 · revista no M9 pela [0029](0029-open-finance-e-ia-por-pessoa.md): as chaves e os Item IDs saíram do `.env` e foram para o banco de cada pessoa, e a sincronização passou a rodar todo dia. O resto continua valendo.
 
 ## Contexto
 
