@@ -4,14 +4,18 @@ namespace Tests\Feature;
 
 use App\Bancos\BancoDoUsuario;
 use App\Models\Categoria;
+use App\Models\ChavesDoPluggy;
 use App\Models\Conta;
 use App\Models\Conversa;
 use App\Models\Lancamento;
 use App\Models\Pessoa;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\BancosEmArquivo;
 use Tests\TestCase;
@@ -172,6 +176,8 @@ class DoisUsuariosTest extends TestCase
 
         $carla = User::query()->where('email', 'carla@example.com')->sole();
         $this->assertFileExists(app(BancoDoUsuario::class)->caminho($carla));
+        // Ligar a IA é uma escolha à parte (php artisan usuario:ia).
+        $this->assertFalse($carla->ia_ligada);
         $this->assertSame(3, User::query()->count());
 
         // O banco dela nasce vazio, só com as categorias de partida.
@@ -179,5 +185,70 @@ class DoisUsuariosTest extends TestCase
             $this->assertSame(0, Conta::query()->count());
             $this->assertGreaterThan(0, Categoria::query()->count());
         });
+    }
+
+    /**
+     * A sincronização diária (docs/decisoes/0029): cada pessoa lê o Pluggy com as chaves dela, e o
+     * que chega vai para o banco dela. O Pluggy de mentira só responde a conexão de alguém com a
+     * chave de acesso dessa pessoa: chave reaproveitada da anterior dá 403.
+     */
+    public function test_o_open_finance_de_cada_pessoa_usa_as_chaves_dela_e_grava_no_banco_dela(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+
+        foreach (['ana' => $this->ana, 'bia' => $this->bia] as $nome => $pessoa) {
+            $this->noBancoDe($pessoa, function () use ($nome): void {
+                Conta::query()->where('nome', 'Conta da '.ucfirst($nome))->firstOrFail()->forceFill(['pluggy_conta_id' => "conta-da-{$nome}"])->save();
+                $chaves = new ChavesDoPluggy;
+                $chaves->client_id = "id-da-{$nome}";
+                $chaves->client_secret = "segredo-da-{$nome}";
+                $chaves->itens = ["item-da-{$nome}"];
+                $chaves->save();
+            });
+        }
+        // Quem não configurou fica de fora, sem erro.
+        $this->pessoaComBanco(['email' => 'carla@example.com']);
+
+        $dona = fn (Request $pedido, string $nome) => $pedido->header('X-API-KEY') === ["chave-da-{$nome}"];
+        Http::fake([
+            'api.pluggy.ai/auth' => fn (Request $pedido) => Http::response(['apiKey' => str_replace('id-', 'chave-', (string) $pedido['clientId'])]),
+            'api.pluggy.ai/accounts*' => function (Request $pedido) use ($dona) {
+                $nome = str_replace('item-da-', '', (string) $pedido['itemId']);
+
+                return $dona($pedido, $nome)
+                    ? Http::response(['results' => [['id' => "conta-da-{$nome}", 'itemId' => $pedido['itemId'], 'type' => 'BANK', 'subtype' => 'CHECKING_ACCOUNT', 'name' => 'Conta', 'number' => '1', 'balance' => 0]]])
+                    : Http::response(['message' => 'Forbidden'], 403);
+            },
+            'api.pluggy.ai/investments*' => Http::response(['results' => [], 'totalPages' => 1]),
+            'api.pluggy.ai/v2/transactions*' => function (Request $pedido) use ($dona) {
+                $nome = str_replace('conta-da-', '', (string) $pedido['accountId']);
+
+                return $dona($pedido, $nome)
+                    ? Http::response(['results' => [[
+                        'id' => "t-{$nome}", 'date' => '2026-10-10T00:00:00.000Z', 'amount' => -12.34, 'type' => 'DEBIT', 'status' => 'POSTED',
+                        'description' => 'Padaria da '.ucfirst($nome), 'currencyCode' => 'BRL',
+                    ]], 'next' => null])
+                    : Http::response(['message' => 'Forbidden'], 403);
+            },
+        ]);
+
+        $this->artisan('openfinance:sincronizar', ['--todos' => true])
+            ->expectsOutputToContain('carla@example.com: sem Open Finance configurado, ficou de fora.')
+            ->assertSuccessful();
+
+        $this->noBancoDe($this->ana, function (): void {
+            $this->assertTrue(Lancamento::query()->where('descricao', 'Padaria da Ana')->exists());
+            $this->assertFalse(Lancamento::query()->where('descricao', 'Padaria da Bia')->exists());
+        });
+        $this->noBancoDe($this->bia, function (): void {
+            $this->assertTrue(Lancamento::query()->where('descricao', 'Padaria da Bia')->exists());
+            $this->assertFalse(Lancamento::query()->where('descricao', 'Padaria da Ana')->exists());
+        });
+
+        // Uma chave de acesso por pessoa, pedida com as chaves dela.
+        $pedidas = collect(Http::recorded(fn (Request $pedido) => str_ends_with($pedido->url(), '/auth')))
+            ->map(fn (array $par) => $par[0]['clientId'].'/'.$par[0]['clientSecret'])->values()->all();
+        $this->assertSame(['id-da-ana/segredo-da-ana', 'id-da-bia/segredo-da-bia'], $pedidas);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\OpenFinance;
 
+use App\Models\ChavesDoPluggy;
 use App\Ofx\Extrato;
 use App\Ofx\TransacaoOfx;
 use App\Support\Texto;
@@ -18,21 +19,19 @@ use Illuminate\Support\Facades\Http;
  *
  * O que sai daqui é um Extrato, o mesmo que o leitor de OFX produz: importação, deduplicação,
  * regras de categoria e desfazer são os mesmos para as duas origens.
+ *
+ * Um por pessoa, com as chaves dela (docs/decisoes/0029): a chave de acesso guardada aqui nunca
+ * serve para ler as conexões de outra.
  */
 final class Pluggy
 {
     /** Vale 2 horas; um comando inteiro usa a mesma. */
     private ?string $chave = null;
 
-    public function configurado(): bool
-    {
-        return filled(config('openfinance.client_id'))
-            && filled(config('openfinance.client_secret'))
-            && config('openfinance.itens') !== [];
-    }
+    public function __construct(private readonly ChavesDoPluggy $chaves) {}
 
     /**
-     * As contas e os cartões de todas as conexões do .env.
+     * As contas e os cartões de todas as conexões da pessoa.
      *
      * @return list<ContaDoPluggy>
      *
@@ -42,8 +41,8 @@ final class Pluggy
     {
         $contas = [];
 
-        foreach (config()->array('openfinance.itens') as $item) {
-            $resposta = $this->get('/accounts', ['itemId' => $item], "a conexão {$item} (confira PLUGGY_ITEMS no .env)");
+        foreach ($this->chaves->itens as $item) {
+            $resposta = $this->get('/accounts', ['itemId' => $item], "a conexão {$item} (confira os Item IDs com php artisan openfinance:configurar)");
 
             foreach ($this->lista($resposta['results'] ?? null) as $conta) {
                 $contas[] = ContaDoPluggy::daApi($conta);
@@ -345,8 +344,8 @@ final class Pluggy
         }
 
         $resposta = $this->enviar(fn (PendingRequest $http) => $http->post('/auth', [
-            'clientId' => config()->string('openfinance.client_id'),
-            'clientSecret' => config()->string('openfinance.client_secret'),
+            'clientId' => $this->chaves->client_id,
+            'clientSecret' => $this->chaves->client_secret,
         ]), 'a chave de acesso');
 
         $chave = $resposta->json('apiKey');
@@ -376,7 +375,7 @@ final class Pluggy
             $status = $erro->response->status();
 
             throw new FalhaNoPluggy(match (true) {
-                in_array($status, [401, 403], true) => 'O Pluggy recusou o acesso. Confira PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET no .env.',
+                in_array($status, [401, 403], true) => 'O Pluggy recusou o acesso. Confira o client ID e o client secret com php artisan openfinance:configurar.',
                 in_array($status, [400, 404], true) => "O Pluggy não achou {$oQue}.",
                 $status === 429 => 'O limite de uso da API do Pluggy foi atingido. Tente de novo em um minuto.',
                 default => "O Pluggy respondeu com erro {$status} ao buscar {$oQue}. Tente de novo mais tarde.",

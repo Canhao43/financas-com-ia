@@ -2,14 +2,8 @@
 
 return [
 
-    // Credenciais da Application de desenvolvimento no dashboard.pluggy.ai. Sem elas, o comando
-    // openfinance:sincronizar avisa o que falta e o resto do app funciona igual.
-    'client_id' => env('PLUGGY_CLIENT_ID'),
-    'client_secret' => env('PLUGGY_CLIENT_SECRET'),
-
-    // Os Item IDs das conexões do Meu Pluggy (um por banco), separados por vírgula. A API não
-    // deixa listar os itens numa conta de uso pessoal: eles vêm daqui.
-    'itens' => array_values(array_filter(array_map('trim', explode(',', (string) env('PLUGGY_ITEMS', ''))))),
+    // As chaves da Application e os Item IDs não ficam aqui: cada pessoa tem os dela, no banco
+    // dela, gravados por php artisan openfinance:configurar (docs/decisoes/0029).
 
     'url' => env('PLUGGY_URL', 'https://api.pluggy.ai'),
 

@@ -5,12 +5,16 @@ namespace Tests\Feature;
 use App\Console\Commands\SincronizarOpenFinance;
 use App\Enums\OrigemLancamento;
 use App\Enums\TipoConta;
+use App\Models\ChavesDoPluggy;
 use App\Models\Conta;
 use App\Models\Importacao;
 use App\Models\Lancamento;
 use App\Models\User;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 use Tests\TestCase;
@@ -40,14 +44,10 @@ class OpenFinanceTest extends TestCase
         $this->travelTo('2026-12-02 10:00:00');
         Sleep::fake();
         Http::preventStrayRequests();
-        config([
-            'openfinance.client_id' => 'id-de-teste',
-            'openfinance.client_secret' => 'segredo-de-teste',
-            'openfinance.itens' => ['item-1'],
-        ]);
 
         // No terminal não há login: com uma pessoa só no app, o banco aberto é o dela.
         User::factory()->create(['email' => 'caio@example.com']);
+        $this->chaves('id-de-teste', 'segredo-de-teste', ['item-1']);
 
         $this->corrente = Conta::factory()->create(['nome' => 'Nubank', 'tipo' => TipoConta::Corrente, 'saldo_inicial' => 0]);
         $this->cartao = Conta::factory()->create(['nome' => 'Cartão Nubank', 'tipo' => TipoConta::CartaoDeCredito, 'saldo_inicial' => 0]);
@@ -115,6 +115,20 @@ class OpenFinanceTest extends TestCase
                 ]);
             },
         ]);
+    }
+
+    /**
+     * @param  list<string>  $itens
+     */
+    private function chaves(string $id, string $segredo, array $itens): ChavesDoPluggy
+    {
+        $chaves = new ChavesDoPluggy;
+        $chaves->client_id = $id;
+        $chaves->client_secret = $segredo;
+        $chaves->itens = $itens;
+        $chaves->save();
+
+        return $chaves;
     }
 
     private function sincronizarVinculando(): void
@@ -406,10 +420,10 @@ class OpenFinanceTest extends TestCase
 
     public function test_sem_configuracao_diz_o_que_falta(): void
     {
-        config(['openfinance.itens' => []]);
+        ChavesDoPluggy::query()->delete();
 
         $this->artisan('openfinance:sincronizar')
-            ->expectsOutputToContain('falta PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET ou PLUGGY_ITEMS')
+            ->expectsOutputToContain('O Open Finance de caio@example.com não está configurado: rode php artisan openfinance:configurar')
             ->assertFailed();
 
         Http::assertNothingSent();
@@ -420,8 +434,62 @@ class OpenFinanceTest extends TestCase
         Http::fake(['api.pluggy.ai/auth' => Http::response(['message' => 'Unauthorized'], 401)]);
 
         $this->artisan('openfinance:sincronizar')
-            ->expectsOutputToContain('O Pluggy recusou o acesso. Confira PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET')
+            ->expectsOutputToContain('O Pluggy recusou o acesso. Confira o client ID e o client secret com php artisan openfinance:configurar.')
             ->assertFailed();
+    }
+
+    public function test_configurar_guarda_as_chaves_cifradas_no_banco_da_pessoa(): void
+    {
+        ChavesDoPluggy::query()->delete();
+
+        $this->artisan('openfinance:configurar')
+            ->expectsQuestion('Client ID', ' id-novo ')
+            ->expectsQuestion('Client secret', 'segredo-novo')
+            ->expectsQuestion('Item IDs das conexões do Meu Pluggy, separados por vírgula', 'item-a, item-b,,item-a')
+            ->expectsOutputToContain('configurado, com 2 conexão(ões)')
+            ->assertSuccessful();
+
+        $chaves = ChavesDoPluggy::query()->sole();
+        $this->assertSame('id-novo', $chaves->client_id);
+        $this->assertSame('segredo-novo', $chaves->client_secret);
+        $this->assertSame(['item-a', 'item-b'], $chaves->itens);
+
+        // No arquivo do banco, nada aparece em claro.
+        $gravado = json_encode(DB::table('chaves_do_pluggy')->first(), JSON_THROW_ON_ERROR);
+        foreach (['id-novo', 'segredo-novo', 'item-a'] as $texto) {
+            $this->assertStringNotContainsString($texto, $gravado);
+        }
+    }
+
+    public function test_configurar_de_novo_troca_os_itens_e_o_segredo_em_branco_fica(): void
+    {
+        $this->artisan('openfinance:configurar')
+            ->expectsQuestion('Client ID', 'id-de-teste')
+            ->expectsQuestion('Client secret (em branco, fica o de antes)', '')
+            ->expectsQuestion('Item IDs das conexões do Meu Pluggy, separados por vírgula', 'item-1,item-2')
+            ->assertSuccessful();
+
+        $chaves = ChavesDoPluggy::query()->sole();
+        $this->assertSame('segredo-de-teste', $chaves->client_secret);
+        $this->assertSame(['item-1', 'item-2'], $chaves->itens);
+    }
+
+    public function test_a_sincronizacao_de_todos_roda_todo_dia_de_manha(): void
+    {
+        $agendado = collect(app(Schedule::class)->events())
+            ->filter(fn (Event $evento) => str_contains((string) $evento->command, 'openfinance:sincronizar --todos'));
+
+        $this->assertCount(1, $agendado);
+        $this->assertSame('0 6 * * *', $agendado->first()?->expression);
+    }
+
+    public function test_todos_e_usuario_juntos_nao_valem(): void
+    {
+        $this->artisan('openfinance:sincronizar', ['--todos' => true, '--usuario' => 'caio@example.com'])
+            ->expectsOutputToContain('Use --usuario ou --todos, não os dois.')
+            ->assertFailed();
+
+        Http::assertNothingSent();
     }
 
     public function test_item_que_nao_existe_vira_mensagem(): void
@@ -432,7 +500,7 @@ class OpenFinanceTest extends TestCase
         ]);
 
         $this->artisan('openfinance:sincronizar')
-            ->expectsOutputToContain('O Pluggy não achou a conexão item-1 (confira PLUGGY_ITEMS no .env).')
+            ->expectsOutputToContain('O Pluggy não achou a conexão item-1 (confira os Item IDs com php artisan openfinance:configurar).')
             ->assertFailed();
     }
 
