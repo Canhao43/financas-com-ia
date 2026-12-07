@@ -14,21 +14,19 @@ x-app: &app
 services:
     app:
         <<: *app
+        # Só no 127.0.0.1 do servidor: quem chega é o "tailscale serve", que atende o HTTPS na rede
+        # do Tailscale e repassa para cá. Da internet, nada alcança o app (docs/decisoes/0030).
         ports:
-            - '80:80'
-            - '443:443'
-            - '443:443/udp'
+            - '127.0.0.1:8080:80'
         volumes:
             # Banco, backups locais e configuração do rclone.
             - dados:/dados
-            # Certificados do Let's Encrypt: sem isso, cada recriação do container pediria um novo.
-            - caddy:/data/caddy
-        # O /up do Laravel pelo mesmo caminho de quem acessa: HTTPS, no nome do site. É o que o
-        # "up --wait" do atualizar.sh espera antes de dar a atualização por concluída.
+        # O /up do Laravel. É o que o "up --wait" do atualizar.sh espera antes de dar a
+        # atualização por concluída.
         healthcheck:
             test:
                 - CMD-SHELL
-                - curl -kfsS --resolve "$${SERVER_NAME}:443:127.0.0.1" "https://$${SERVER_NAME}/up" > /dev/null
+                - curl -fsS http://127.0.0.1/up > /dev/null
             interval: 30s
             timeout: 5s
             start_period: 2m
@@ -57,4 +55,3 @@ services:
 
 volumes:
     dados:
-    caddy:

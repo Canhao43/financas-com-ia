@@ -5,9 +5,10 @@
 	frankenphp
 }
 
-# SERVER_NAME é o domínio do app. Com um domínio de verdade, o Caddy pede o certificado ao
-# Let's Encrypt e renova sozinho; com "localhost" (o teste do CI), usa um certificado local.
-{$SERVER_NAME:localhost} {
+# Só HTTP, na porta 80 do container. O HTTPS vem do Tailscale: o "tailscale serve", no servidor,
+# atende https://financas.SEU-TAILNET.ts.net com o certificado dele e repassa para cá. O compose
+# publica esta porta só no 127.0.0.1 do servidor, e da internet nada chega (docs/decisoes/0030).
+:80 {
 	root /app/public
 	encode zstd br gzip
 

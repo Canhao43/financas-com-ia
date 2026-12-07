@@ -51,24 +51,30 @@ jobs:
           age-keygen -o chave.txt 2> /dev/null
           {
             echo "APP_KEY=$(docker run --rm financas:teste php artisan key:generate --show)"
-            echo "SERVER_NAME=localhost"
-            echo "APP_URL=https://localhost"
+            echo "APP_URL=https://financas.exemplo.ts.net"
             echo "BACKUP_CHAVE_PUBLICA=$(age-keygen -y chave.txt)"
             # O rclone aceita uma pasta local como destino: aqui ela faz o papel do Google Drive.
             echo "BACKUP_DESTINO=/dados/destino-de-teste"
           } > .env
           docker compose up -d --wait
 
-      - name: O site responde por HTTPS, com os cabeçalhos de segurança
+      - name: O site responde só no endereço local, com os cabeçalhos de segurança
         run: |
-          curl -kfsS https://localhost/up > /dev/null
-          curl -kfsS -D cabecalhos.txt -o login.html https://localhost/login
+          # Publicado só no 127.0.0.1: pelo IP da máquina, ninguém chega (docs/decisoes/0030).
+          test "$(docker compose port app 80)" = "127.0.0.1:8080"
+          if curl -s --max-time 5 "http://$(hostname -I | awk '{print $1}'):8080/up" > /dev/null; then echo "O app responde fora do 127.0.0.1"; exit 1; fi
+          curl -fsS http://127.0.0.1:8080/up > /dev/null
+          # Como o "tailscale serve" repassa: HTTPS, com o nome da máquina na rede do Tailscale.
+          tailscale=(-H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Host: financas.exemplo.ts.net' -H 'X-Forwarded-For: 100.64.0.7')
+          curl -fsS "${tailscale[@]}" -D cabecalhos.txt -o login.html http://127.0.0.1:8080/login
           grep -Eq 'auth(\\/|/)Login' login.html
           grep -qi '^strict-transport-security:' cabecalhos.txt
           grep -qi '^x-frame-options: DENY' cabecalhos.txt
+          grep -qi '^set-cookie:.*; secure' cabecalhos.txt
           if grep -qi '^x-powered-by:' cabecalhos.txt; then echo "O PHP anuncia a versão"; exit 1; fi
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/login)" = "308"
-          test "$(curl -ks -o /dev/null -w '%{http_code}' https://localhost/register)" = "404"
+          curl -sS "${tailscale[@]}" -D redireciona.txt -o /dev/null http://127.0.0.1:8080/dashboard
+          grep -qi '^location: https://financas.exemplo.ts.net/login' redireciona.txt
+          test "$(curl -s "${tailscale[@]}" -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/register)" = "404"
 
       - name: O banco foi migrado na subida, e as categorias de partida entram
         run: |
