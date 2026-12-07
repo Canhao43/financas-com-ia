@@ -1,16 +1,20 @@
 # Deploy
 
-Como o app roda em produção, e como subir, fazer backup, restaurar e atualizar. Servidor e domínio são gratuitos: uma VM do Always Free da Oracle Cloud e um subdomínio do DuckDNS.
+Como o app roda em produção, e como subir, fazer backup, restaurar e atualizar. Tudo é gratuito: uma VM do Always Free da Oracle Cloud e a rede do Tailscale, que dá o HTTPS. Nada fica aberto na internet, nem a tela de login: só os aparelhos na rede do Tailscale chegam ao app ([0030](decisoes/0030-acesso-so-pelo-tailscale.md)).
 
 ## O que roda
 
 ```
-         nome.duckdns.org (80 e 443)
-                     │
+   celular ou PC com o Tailscale ligado
+                     │  https://financas.SEU-TAILNET.ts.net
+                     │  (pela rede do Tailscale, cifrada)
 ┌─ VM Oracle Always Free (São Paulo) ───────────────────────┐
-│  app         FrankenPHP: Caddy (HTTPS automático) + PHP   │
+│  tailscale serve   HTTPS com o certificado do Tailscale   │
+│        └─► 127.0.0.1:8080 (só dentro da VM)               │
+│  app         FrankenPHP: Caddy + PHP, só HTTP             │
 │  agendador   php artisan schedule:work                    │
-│                └─ todo dia às 03:00: backup:criar         │
+│                ├─ todo dia às 03:00: backup:criar         │
+│                └─ às 06:00: openfinance:sincronizar       │
 │                                                           │
 │  volume "dados": central.sqlite · usuario-N.sqlite        │
 │                  (um por pessoa) · backups/ · rclone.conf │
@@ -20,14 +24,15 @@ Como o app roda em produção, e como subir, fazer backup, restaurar e atualizar
               Google Drive (pasta financas-backups)
 ```
 
-Os dois serviços usam a mesma imagem, `ghcr.io/canhao43/financas-com-ia`. O CI a publica a cada merge no `main`, depois de subi-la como em produção e testar de fora: HTTPS, cabeçalhos de segurança, migration, um backup de verdade aberto com a chave privada e a restauração desse backup ([`imagem.yml`](../.github/workflows/imagem.yml)).
+Os dois serviços usam a mesma imagem, `ghcr.io/canhao43/financas-com-ia`. O CI a publica a cada merge no `main`, depois de subi-la como em produção e testar de fora: o site responde só no `127.0.0.1`, com os cabeçalhos de segurança, a migration roda, um backup de verdade abre com a chave privada, e esse backup é restaurado ([`imagem.yml`](../.github/workflows/imagem.yml)).
 
-**O risco de ser grátis:** a Oracle pode recuperar uma VM do Always Free que fique ociosa por 7 dias (CPU e rede abaixo de 20%), e um app de uma pessoa fica assim quase sempre. Por isso o backup sai do servidor todo dia: se a VM sumir, o pior caso é o site fora do ar até recriar a VM e restaurar o backup da madrugada (passos 1 a 4), não dado perdido.
+**O risco de ser grátis:** a Oracle pode recuperar uma VM do Always Free que fique ociosa por 7 dias (CPU e rede abaixo de 20%), e um app de poucas pessoas fica assim quase sempre. Por isso o backup sai do servidor todo dia: se a VM sumir, o pior caso é o site fora do ar até recriar a VM e restaurar o backup da madrugada (passos 1 a 4), não dado perdido.
 
 ## Antes de começar
 
 - **Conta na Oracle Cloud**, no plano Always Free, com **São Paulo** como região inicial. Ela não muda depois, e a VM grátis só pode ser criada nela. **Não faça upgrade da conta** para Pay As You Go: na conta grátis, a Oracle não tem como cobrar nada.
-- **Subdomínio no DuckDNS** ([duckdns.org](https://www.duckdns.org), entra com a conta do Google): crie `seu-nome.duckdns.org` e guarde o token que aparece no topo da página.
+- **Conta no Tailscale** ([tailscale.com](https://tailscale.com), entra com a conta do Google), no plano pessoal, grátis. No painel ([login.tailscale.com](https://login.tailscale.com/admin/dns)), em _DNS_, o MagicDNS e os _HTTPS Certificates_ precisam estar ligados. Em conta nova, os dois já vêm ligados.
+- **O Tailscale no celular e no PC**, com a mesma conta: o app da loja no celular, e `winget install Tailscale.Tailscale` no PC.
 - **No seu PC:** uma chave SSH só para este servidor, e o `age` e o `rclone` para o backup.
 
 ```bash
@@ -47,11 +52,7 @@ No console da Oracle, em _Compute → Instances → Create instance_:
 | Add SSH keys | Colar o conteúdo de `~/.ssh/financas.pub`                                                          |
 | Boot volume  | O padrão (50 GB, dentro dos 200 GB grátis)                                                         |
 
-**Abrir as portas na rede da Oracle**, que é o primeiro firewall: _Networking → Virtual cloud networks →_ a VCN criada _→ Security Lists → Default Security List → Add Ingress Rules_. Uma regra para cada, todas com origem `0.0.0.0/0`:
-
-- TCP, porta de destino `80` (o Let's Encrypt valida por ela, e o HTTP vira HTTPS)
-- TCP, porta de destino `443`
-- UDP, porta de destino `443` (HTTP/3)
+**Não abra porta nenhuma** na rede da Oracle. Ela vem só com o SSH (porta 22), e o firewall da VM também. O site chega pelo Tailscale, que sai da VM para a internet e não precisa de porta de entrada.
 
 ## 2. Preparar o servidor
 
@@ -72,31 +73,20 @@ sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
 sudo mkswap /swapfile && sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
-# O segundo firewall, o da VM. A imagem da Oracle recusa tudo que não é SSH com regras de
-# iptables que ela mesma precisa: não troque por UFW. As de 80 e 443 entram antes da recusa.
-sudo sed -i '/^-A INPUT -j REJECT/i -A INPUT -p tcp -m state --state NEW -m multiport --dports 80,443 -j ACCEPT\n-A INPUT -p udp -m udp --dport 443 -j ACCEPT' /etc/iptables/rules.v4
-sudo netfilter-persistent reload
-
-# Docker, pelo repositório oficial. Depois das regras de firewall: o Docker põe as dele por
-# cima, e recarregar o iptables com ele rodando as apagaria.
+# Docker, pelo repositório oficial.
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
   | sudo tee /etc/apt/sources.list.d/docker.list
 sudo apt update && sudo apt install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
 sudo usermod -aG docker "$USER"   # saia e entre de novo para valer
+
+# Tailscale, pelo instalador oficial. O "up" mostra um link: abra no PC e entre com a sua conta.
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up --hostname=financas
 ```
 
-**O DuckDNS apontando para a VM**, e se mantendo assim: se a VM for recriada, o IP muda, e o cron corrige o subdomínio em até 5 minutos.
-
-```bash
-install -m 600 /dev/null ~/.duckdns && nano ~/.duckdns
-# cole uma linha só: https://www.duckdns.org/update?domains=SEU-NOME&token=SEU-TOKEN&ip=
-curl -fsS "$(cat ~/.duckdns)"; echo   # tem que responder OK
-(crontab -l 2>/dev/null; echo '*/5 * * * * curl -fsS "$(cat $HOME/.duckdns)" > /dev/null') | crontab -
-```
-
-O token do DuckDNS fica nesse arquivo, legível só pelo seu usuário, e não no histórico do terminal.
+**A chave da VM no Tailscale vence em 180 dias**, e aí o servidor sai da rede até alguém entrar de novo. No painel do Tailscale, em _Machines_, abra o menu `⋯` da máquina `financas` e escolha _Disable key expiry_.
 
 ## 3. Subir o app
 
@@ -108,15 +98,28 @@ curl -fsSLO "$base/atualizar.sh" && chmod +x atualizar.sh
 curl -fsSL -o .env "$base/.env.producao.example" && chmod 600 .env
 
 docker run --rm ghcr.io/canhao43/financas-com-ia php artisan key:generate --show
-nano .env   # cole a chave em APP_KEY e troque seu-nome em SERVER_NAME e APP_URL
+nano .env   # cole a chave em APP_KEY
 
 docker compose up -d --wait
+sudo tailscale serve --bg 8080
+```
+
+O último comando responde com o endereço do app, `https://financas.SEU-TAILNET.ts.net`, e continua valendo depois de reiniciar a VM. Se ele pedir para ligar o HTTPS, abra o link que aparece e confirme. Ponha o endereço em `APP_URL` no `.env`, porque as passkeys valem só para esse nome, e recrie os containers:
+
+```bash
+nano .env && docker compose up -d --wait
 docker compose exec app php artisan usuario:criar   # cada pessoa do app, com o banco dela
 docker compose exec app php artisan usuario:ia seu@email.com ligada         # a IA começa desligada
 docker compose exec app php artisan openfinance:configurar --usuario=seu@email.com   # se usar o Open Finance
 ```
 
-Abra `https://seu-nome.duckdns.org`, entre e ative a autenticação em dois fatores em _Configurações → Segurança_; os códigos de recuperação vão para o mesmo lugar da chave do backup. O painel vai avisar que nenhum backup deu certo ainda: é o passo seguinte.
+Com o Tailscale ligado no celular ou no PC, abra `https://financas.SEU-TAILNET.ts.net`, entre e ative a autenticação em dois fatores em _Configurações → Segurança_. Os códigos de recuperação vão para o mesmo lugar da chave do backup. O painel vai avisar que nenhum backup deu certo ainda: é o passo seguinte.
+
+**Outra pessoa da família:**
+
+1. No painel do Tailscale, em _Machines_, abra o menu `⋯` da máquina `financas`, escolha _Share_ e mande o convite para o e-mail dela. É o compartilhamento da máquina, não o convite para a sua rede: ela enxerga só o servidor do app, e não os seus outros aparelhos.
+2. Ela cria a conta dela no Tailscale, instala o app no celular e aceita o convite.
+3. No servidor, `usuario:criar` cria a pessoa dela. A IA dela começa desligada, e o `openfinance:configurar --usuario=e-mail-dela` guarda as chaves da Application dela.
 
 ## 4. Backup
 
@@ -190,12 +193,11 @@ Se a versão nova estragou dados com uma migration, restaure também o backup qu
 
 ## Quando algo dá errado
 
-| Sintoma                                    | Onde olhar                                                                                                                                                                                                                                                             |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Qualquer erro                              | `docker compose logs -f app` ou `agendador`                                                                                                                                                                                                                            |
-| O certificado não sai                      | O DuckDNS ainda não aponta para a VM (`curl "$(cat ~/.duckdns)"` tem que dar `OK`), ou falta a porta 80 na lista de segurança da Oracle ou no `iptables` da VM (passos 1 e 2)                                                                                          |
-| O site parou depois de mexer no `iptables` | Recarregar o firewall apaga as regras que o Docker criou. `sudo systemctl restart docker` as recria                                                                                                                                                                    |
-| A Oracle parou ou apagou a VM              | Parada: religar no console. Apagada: refazer os passos 1 a 4 e restaurar o backup mais recente do Drive (passo 5). O cron do DuckDNS aponta o nome para o IP novo                                                                                                      |
-| O painel avisa de backup atrasado          | O aviso traz a última falha. Para ver de novo: `docker compose exec agendador php artisan backup:criar`                                                                                                                                                                |
-| Esqueceu a senha                           | Não há servidor de e-mail configurado, então o "Esqueci a senha" não envia nada. Pelo servidor: `docker compose exec app php artisan tinker` e, dentro dele, `App\Models\User::where('email', 'seu@email.com')->firstOrFail()->update(['password' => 'a senha nova'])` |
-| Perdeu o celular do 2FA                    | Os códigos de recuperação mostrados quando o 2FA foi ativado                                                                                                                                                                                                           |
+| Sintoma                           | Onde olhar                                                                                                                                                                                                                                                             |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Qualquer erro                     | `docker compose logs -f app` ou `agendador`                                                                                                                                                                                                                            |
+| O endereço não abre               | O Tailscale do aparelho está desligado, ou o servidor saiu da rede (_Machines_, no painel do Tailscale). No servidor, `sudo tailscale serve status` tem que mostrar o proxy para `http://127.0.0.1:8080`; se não mostrar, rode de novo o `tailscale serve` do passo 3  |
+| A Oracle parou ou apagou a VM     | Parada: religar no console. Apagada: apagar a máquina antiga em _Machines_, no painel do Tailscale, refazer os passos 1 a 4 e restaurar o backup mais recente do Drive (passo 5). Com o mesmo nome, `financas`, o endereço continua o mesmo                            |
+| O painel avisa de backup atrasado | O aviso traz a última falha. Para ver de novo: `docker compose exec agendador php artisan backup:criar`                                                                                                                                                                |
+| Esqueceu a senha                  | Não há servidor de e-mail configurado, então o "Esqueci a senha" não envia nada. Pelo servidor: `docker compose exec app php artisan tinker` e, dentro dele, `App\Models\User::where('email', 'seu@email.com')->firstOrFail()->update(['password' => 'a senha nova'])` |
+| Perdeu o celular do 2FA           | Os códigos de recuperação mostrados quando o 2FA foi ativado                                                                                                                                                                                                           |

@@ -35,6 +35,7 @@ O próprio registro é testado (`tests/Unit/RegistroDeDecisoesTest.php`): toda d
 | [0027](0027-instalavel-no-celular-sem-service-worker.md) | Instalável no celular, sem service worker                              | M9           |
 | [0028](0028-um-banco-por-pessoa.md)                      | Um banco por pessoa                                                    | M9           |
 | [0029](0029-open-finance-e-ia-por-pessoa.md)             | Open Finance e IA por pessoa                                           | M9           |
+| [0030](0030-acesso-so-pelo-tailscale.md)                 | Acesso só pelo Tailscale                                               | M9           |
 
 ## Quando escrever uma decisão nova
 

@@ -1,6 +1,6 @@
 # 0012 — Hospedagem grátis: Oracle Always Free e DuckDNS
 
-**Marco:** M3 · escolhida em 01/11/2026; a publicação ainda não aconteceu
+**Marco:** M3 · escolhida em 01/11/2026; a publicação ainda não aconteceu · revista no M9 pela [0030](0030-acesso-so-pelo-tailscale.md): o acesso passou a ser só pelo Tailscale, e o DuckDNS e as portas 80 e 443 saíram. A VM da Oracle continua.
 
 ## Contexto
 
