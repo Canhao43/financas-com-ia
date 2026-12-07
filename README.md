@@ -33,7 +33,7 @@ php artisan usuario:criar # cada pessoa do app, com o banco dela — não existe
 composer dev              # servidor, fila e Vite
 ```
 
-No Windows, o PowerShell 5.1 barra o `npm.ps1` pela política de execução: use `npm.cmd` (por exemplo, `npm.cmd run build`).
+No Windows, o PowerShell 5.1 barra o `npm.ps1` pela política de execução: use `npm.cmd` (por exemplo, `npm.cmd run build`). Se o `composer dev` responder só "Acesso negado", rode `php artisan dev`, que é o que ele chama.
 
 Cada pessoa tem o próprio arquivo de banco, ao lado do banco central (o de quem entra). Migration nova se aplica com `php artisan bancos:migrar`, que passa pelo central e pelo banco de cada pessoa. Quem usava o app antes disso, com tudo num arquivo só, roda uma vez `php artisan bancos:separar`: ele guarda uma cópia do banco antigo ao lado e separa o dado financeiro no banco da pessoa.
 
