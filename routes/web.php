@@ -11,6 +11,7 @@ use App\Http\Controllers\LancamentoController;
 use App\Http\Controllers\PessoaController;
 use App\Http\Controllers\RegraController;
 use App\Http\Controllers\RelatorioController;
+use App\Http\Middleware\ExigeIaLigada;
 use Illuminate\Support\Facades\Route;
 
 // App pessoal: a raiz leva direto ao painel (ou ao login, para quem não entrou).
@@ -55,15 +56,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('dividas/{divida}', [DividaController::class, 'update'])->name('dividas.update');
     Route::delete('dividas/{divida}', [DividaController::class, 'destroy'])->name('dividas.destroy');
 
-    Route::get('assistente', [AssistenteController::class, 'index'])->name('assistente.index');
-    Route::get('assistente/{conversa}', [AssistenteController::class, 'show'])->name('assistente.show');
-    Route::delete('assistente/{conversa}', [AssistenteController::class, 'destroy'])->name('assistente.destroy');
-    // Cada pergunta custa chamadas pagas à API: um teto por minuto protege a conta de um
-    // reenvio em loop.
-    Route::middleware('throttle:10,1')->group(function () {
-        Route::post('assistente', [AssistenteController::class, 'store'])->name('assistente.store');
-        Route::post('assistente/{conversa}', [AssistenteController::class, 'perguntar'])->name('assistente.perguntar');
-        Route::post('relatorios/analise', AnaliseController::class)->name('relatorios.analise');
+    // O que manda o dado para o Claude ou o Gemini: só para quem está com a IA ligada.
+    Route::middleware(ExigeIaLigada::class)->group(function () {
+        Route::get('assistente', [AssistenteController::class, 'index'])->name('assistente.index');
+        Route::get('assistente/{conversa}', [AssistenteController::class, 'show'])->name('assistente.show');
+        Route::delete('assistente/{conversa}', [AssistenteController::class, 'destroy'])->name('assistente.destroy');
+        // Cada pergunta custa chamadas pagas à API: um teto por minuto protege a conta de um
+        // reenvio em loop.
+        Route::middleware('throttle:10,1')->group(function () {
+            Route::post('assistente', [AssistenteController::class, 'store'])->name('assistente.store');
+            Route::post('assistente/{conversa}', [AssistenteController::class, 'perguntar'])->name('assistente.perguntar');
+            Route::post('relatorios/analise', AnaliseController::class)->name('relatorios.analise');
+        });
     });
 });
 

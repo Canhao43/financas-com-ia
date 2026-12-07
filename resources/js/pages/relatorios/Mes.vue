@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import { ChevronLeft, ChevronRight } from '@lucide/vue';
 import { computed } from 'vue';
 import CartaoComparacao from '@/components/CartaoComparacao.vue';
@@ -39,6 +39,8 @@ const props = defineProps<{
     analiseLigada: boolean;
     temLancamentos: boolean;
 }>();
+
+const page = usePage();
 
 const anterior = computed(() => mesPorExtenso(props.mesAnterior));
 
@@ -127,7 +129,7 @@ function lancamentosDa(linha: LinhaDoRelatorio) {
 
         <!-- Logo depois dos totais: o texto explica os números que acabaram de aparecer. -->
         <CartaoDaAnalise
-            v-if="analise || temLancamentos"
+            v-if="page.props.ia.ligada && (analise || temLancamentos)"
             :mes="mes"
             :analise="analise"
             :ligada="analiseLigada"
