@@ -46,11 +46,13 @@ No console da Oracle, em _Compute → Instances → Create instance_:
 
 | Campo        | Valor                                                                                              |
 | ------------ | -------------------------------------------------------------------------------------------------- |
-| Image        | **Canonical Ubuntu 24.04**: a normal, não a Minimal                                                |
+| Image        | **Canonical Ubuntu 26.04 ou 24.04**: a normal, não a Minimal                                       |
 | Shape        | **VM.Standard.E2.1.Micro** (AMD, "Always Free-eligible"). Não use Ampere: a imagem do app é só x86 |
 | Networking   | Criar uma VCN nova, com sub-rede pública, e marcar _Assign a public IPv4 address_                  |
 | Add SSH keys | Colar o conteúdo de `~/.ssh/financas.pub`                                                          |
 | Boot volume  | O padrão (50 GB, dentro dos 200 GB grátis)                                                         |
+
+**Confira o shape antes de criar.** O formulário pode vir com outro shape escolhido, como o VM.Standard.E3.Flex, que é pago: ele gasta o crédito do teste, e a VM é apagada quando o teste acaba. A E2.1.Micro fica em _Change shape → Virtual machine → Specialty and previous generation_, e o resumo da instância precisa mostrar "Always Free-eligible". Escolha a imagem antes do shape, porque trocar a imagem pode trocar o shape. Depois de criar, o shape aparece nos detalhes da instância.
 
 **Não abra porta nenhuma** na rede da Oracle. Ela vem só com o SSH (porta 22), e o firewall da VM também. O site chega pelo Tailscale, que sai da VM para a internet e não precisa de porta de entrada.
 
@@ -126,10 +128,17 @@ Com o Tailscale ligado no celular ou no PC, abra `https://financas.SEU-TAILNET.t
 **A chave.** No seu PC, nunca no servidor:
 
 ```bash
-age-keygen -o financas-backup.key
+age-keygen -pq=false -o financas-backup.key
 ```
 
-O comando mostra a chave pública (`age1...`), que vai em `BACKUP_CHAVE_PUBLICA` no `.env` do servidor. O arquivo `financas-backup.key` é a chave privada: guarde no gerenciador de senhas e numa cópia fora do PC. **Sem ele, nenhum backup abre.** E é por ele não estar no servidor que quem invadir o servidor também não abre os backups.
+O `-pq=false` pede a chave clássica. Desde a versão 1.3, o `age-keygen` gera por padrão uma chave pós-quântica (`age1pq1...`), e o `age` da imagem, que vem do Debian, ainda não sabe cifrar para ela: o backup falharia. O comando mostra a chave pública (`age1...`), que vai em `BACKUP_CHAVE_PUBLICA` no `.env` do servidor. O arquivo `financas-backup.key` é a chave privada: guarde no gerenciador de senhas e numa cópia fora do PC. **Sem ele, nenhum backup abre.** E é por ele não estar no servidor que quem invadir o servidor também não abre os backups.
+
+**O acesso ao Drive.** O rclone precisa de um client OAuth seu. O dele, compartilhado por todo mundo, está sendo aposentado em 2026 e já responde `Erro 403: rate_limit_exceeded`. Na conta Google dos backups, em [console.cloud.google.com](https://console.cloud.google.com), sem cartão:
+
+1. Crie um projeto (`financas-backup`) e ative nele a **Google Drive API** (_APIs e serviços → Biblioteca_).
+2. Em [_Google Auth Platform_](https://console.cloud.google.com/auth/overview), configure a tela de consentimento: público **Externo**, com o seu e-mail como suporte e contato. Em _Branding_, a página inicial é `https://github.com/Canhao43/financas-com-ia`, a política de privacidade é `https://github.com/Canhao43/financas-com-ia/blob/main/docs/privacidade.md` e o domínio autorizado é `github.com`.
+3. Em _Acesso a dados_, adicione só o escopo `.../auth/drive.file`. Em _Público-alvo_, ponha o seu e-mail como usuário de teste e clique em **Publicar app**. Em teste, a autorização vence em 7 dias e o backup para. Com o `drive.file`, publicar não pede verificação do Google.
+4. Em _Clientes_, crie um client do tipo **App para computador** e guarde o ID e o segredo junto com a chave do backup.
 
 **O destino.** No servidor:
 
@@ -137,7 +146,7 @@ O comando mostra a chave pública (`age1...`), que vai em `BACKUP_CHAVE_PUBLICA`
 docker compose exec agendador rclone config
 ```
 
-Crie um remoto novo (`n`) chamado `gdrive`, do tipo `drive`. Deixe client_id e client_secret vazios e escolha o **scope `drive.file`**: com ele, o servidor só enxerga os arquivos que ele mesmo criou, e o resto do seu Drive fica fora de alcance. Recuse a configuração avançada e, quando perguntar se pode abrir o navegador, responda `n`. Ele mostra um comando `rclone authorize "drive" "..."`: rode esse comando no seu PC, autorize no navegador e cole a resposta de volta no servidor.
+Crie um remoto novo (`n`) chamado `gdrive`, do tipo `drive`. Preencha client_id e client_secret com os do seu client e escolha o **scope `drive.file`**: com ele, o servidor só enxerga os arquivos que ele mesmo criou, e o resto do seu Drive fica fora de alcance. Recuse a configuração avançada e, quando perguntar se pode abrir o navegador, responda `n`. Ele mostra um comando `rclone authorize "drive" "..."`: rode esse comando no seu PC, autorize no navegador e cole a resposta de volta no servidor.
 
 **O teste.** Com `BACKUP_CHAVE_PUBLICA` e `BACKUP_DESTINO=gdrive:financas-backups` no `.env`:
 
