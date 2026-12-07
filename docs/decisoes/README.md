@@ -32,6 +32,7 @@ O próprio registro é testado (`tests/Unit/RegistroDeDecisoesTest.php`): toda d
 | [0024](0024-quem-me-deve.md)                             | Quem me deve: partes no gasto, baixa pelo reembolso                    | M8           |
 | [0025](0025-13-salario-pela-data.md)                     | O 13º se separa do salário pela data                                   | M8           |
 | [0026](0026-reserva-do-gemini-e-pergunta-de-por-que.md)  | Modelo reserva do Gemini e pergunta de "por quê"                       | M8           |
+| [0027](0027-instalavel-no-celular-sem-service-worker.md) | Instalável no celular, sem service worker                              | M9           |
 
 ## Quando escrever uma decisão nova
 
