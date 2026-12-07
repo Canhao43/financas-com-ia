@@ -42,8 +42,10 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
             ],
-            // Quem responde o assistente e escreve a análise, para a tela dizer o nome certo.
+            // Quem responde o assistente e escreve a análise, para a tela dizer o nome certo. Com a
+            // IA desligada para a pessoa, o menu e o cartão da análise somem.
             'ia' => fn () => [
+                'ligada' => $request->user()?->ia_ligada === true,
                 'nome' => app(ModeloDeIa::class)->nome(),
                 'chaveQueFalta' => app(ModeloDeIa::class)->chaveQueFalta(),
             ],

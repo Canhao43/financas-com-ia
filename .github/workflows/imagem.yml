@@ -100,7 +100,9 @@ jobs:
             test "$(sqlite3 "$banco" 'select count(*) from migrations')" -gt 0
           done
           test "$(sqlite3 restaurado/usuario-1.sqlite 'select count(*) from categorias')" -gt 0
-          docker compose exec -T agendador php artisan schedule:list | grep -q 'backup:criar'
+          docker compose exec -T agendador php artisan schedule:list > agenda.txt
+          grep -q 'backup:criar' agenda.txt
+          grep -q 'openfinance:sincronizar --todos' agenda.txt
 
       - name: Restaura com os comandos do docs/deploy.md
         run: |

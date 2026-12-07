@@ -40,6 +40,7 @@ class CriarUsuario extends Command
         $banco->criar($usuario);
 
         $this->info("Usuário {$email} criado, com o banco dele. Ative a autenticação em dois fatores no primeiro acesso.");
+        $this->line("A IA (assistente e análise do mês) começa desligada para ele. Para ligar: php artisan usuario:ia {$email} ligada");
 
         return self::SUCCESS;
     }

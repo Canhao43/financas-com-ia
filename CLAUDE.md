@@ -11,9 +11,9 @@ Este projeto é construído com agentes de IA (Claude Code) e revisado por mim, 
 - **Nenhum dado real no repositório.** Seed, teste e exemplo usam dado fictício. Extrato, OFX e banco de dados ficam fora do Git.
 - **Não existe cadastro público.** Cada pessoa é criada por `php artisan usuario:criar`; qualquer rota nova exige login.
 - **Um banco por pessoa** (`docs/decisoes/0028`). Tabela de dado financeiro fica em `database/migrations/` e vai para o banco de cada pessoa; o banco central (`database/migrations/central/`) só tem o que é do app todo. Migration se aplica com `php artisan bancos:migrar`, não com o `migrate`.
-- **Segredo só no `.env`** (chaves da Anthropic, do Google e do Pluggy, senha de banco). Nunca em código, teste, log ou commit.
+- **Segredo só no `.env`** (chaves da Anthropic e do Google, senha de banco) **ou cifrado no banco da pessoa** (chaves do Pluggy, `docs/decisoes/0029`). Nunca em código, teste, log ou commit.
 - **A IA nunca faz conta.** Total, soma e comparação são calculados no código e testados; o modelo só recebe os números prontos.
-- **O mínimo de dado sai para a API de IA:** só o necessário para responder a pergunta.
+- **O mínimo de dado sai para a API de IA:** só o necessário para responder a pergunta. E nada de quem está com a IA desligada: rota nova que chama a IA entra no grupo do `ExigeIaLigada` (`docs/decisoes/0029`).
 
 ## Fluxo
 

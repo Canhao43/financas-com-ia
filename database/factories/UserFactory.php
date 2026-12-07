@@ -33,6 +33,8 @@ class UserFactory extends Factory
             'two_factor_secret' => null,
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
+            // A pessoa dos testes é o dono do app, que usa o assistente. Quem não usa: semIa().
+            'ia_ligada' => true,
         ];
     }
 
@@ -55,6 +57,16 @@ class UserFactory extends Factory
             'two_factor_secret' => encrypt('secret'),
             'two_factor_recovery_codes' => encrypt(json_encode(['recovery-code-1'])),
             'two_factor_confirmed_at' => now(),
+        ]);
+    }
+
+    /**
+     * Pessoa com a IA desligada: nada do dado dela vai para o Claude ou o Gemini.
+     */
+    public function semIa(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'ia_ligada' => false,
         ]);
     }
 }

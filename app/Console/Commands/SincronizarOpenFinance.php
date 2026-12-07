@@ -6,7 +6,9 @@ use App\Bancos\AbreOBancoPeloTerminal;
 use App\Bancos\BancoDoUsuario;
 use App\Enums\StatusImportacao;
 use App\Importacao\Importador;
+use App\Models\ChavesDoPluggy;
 use App\Models\Conta;
+use App\Models\User;
 use App\OpenFinance\ContaDoPluggy;
 use App\OpenFinance\FalhaNoPluggy;
 use App\OpenFinance\Pluggy;
@@ -18,7 +20,10 @@ use Illuminate\Console\Command;
  *
  * Sem prévia: o que a prévia decide num arquivo (nova, já existe, parecida com um manual) aqui é
  * decidido pelo padrão da confirmação, e cada sincronização vira uma importação que se desfaz na
- * tela de Importações. Roda quando a pessoa quiser: nada fica ligado esperando.
+ * tela de Importações.
+ *
+ * Cada pessoa lê com as chaves dela e grava no banco dela (docs/decisoes/0029). Com --todos, passa
+ * por todas as que configuraram o Open Finance: é o que o agendador roda uma vez por dia.
  */
 class SincronizarOpenFinance extends Command
 {
@@ -29,22 +34,13 @@ class SincronizarOpenFinance extends Command
 
     protected $signature = 'openfinance:sincronizar
         {--usuario= : E-mail de quem recebe os lançamentos (obrigatório com mais de uma pessoa no app)}
+        {--todos : Todas as pessoas com o Open Finance configurado, uma de cada vez}
         {--desde= : Na primeira sincronização de cada conta, buscar a partir desta data (AAAA-MM-DD)}';
 
     protected $description = 'Traz os lançamentos das contas e dos cartões conectados no Meu Pluggy (Open Finance)';
 
-    public function handle(Pluggy $pluggy, Importador $importador, BancoDoUsuario $banco): int
+    public function handle(Importador $importador, BancoDoUsuario $banco): int
     {
-        if ($this->abrirBancoDoUsuario($banco) === null) {
-            return self::FAILURE;
-        }
-
-        if (! $pluggy->configurado()) {
-            $this->error('O Open Finance não está configurado: falta PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET ou PLUGGY_ITEMS no .env.');
-
-            return self::FAILURE;
-        }
-
         $opcao = $this->option('desde');
         $desde = is_string($opcao) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $opcao, $partes) && checkdate((int) $partes[2], (int) $partes[3], (int) $partes[1])
             ? CarbonImmutable::create((int) $partes[1], (int) $partes[2], (int) $partes[3])
@@ -55,6 +51,70 @@ class SincronizarOpenFinance extends Command
             return self::FAILURE;
         }
 
+        if ($this->option('todos')) {
+            return $this->todos($importador, $banco, $desde);
+        }
+
+        $usuario = $this->abrirBancoDoUsuario($banco);
+
+        if ($usuario === null) {
+            return self::FAILURE;
+        }
+
+        $chaves = ChavesDoPluggy::query()->first();
+
+        if ($chaves === null) {
+            $this->error("O Open Finance de {$usuario->email} não está configurado: rode php artisan openfinance:configurar --usuario={$usuario->email}");
+
+            return self::FAILURE;
+        }
+
+        if (! $this->pessoa(new Pluggy($chaves), $importador, $desde)) {
+            return self::FAILURE;
+        }
+
+        $this->newLine();
+        $this->line('Cada conta sincronizada aparece em Importações, no app, e dá para desfazer por lá.');
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Uma pessoa por vez, cada uma com o banco e as chaves dela. A falha de uma não impede as
+     * outras, mas o comando termina com erro, para o agendador registrar.
+     */
+    private function todos(Importador $importador, BancoDoUsuario $banco, ?CarbonImmutable $desde): int
+    {
+        if (filled($this->option('usuario'))) {
+            $this->error('Use --usuario ou --todos, não os dois.');
+
+            return self::FAILURE;
+        }
+
+        $falhou = false;
+
+        foreach (User::query()->orderBy('id')->get() as $usuario) {
+            $banco->abrir($usuario);
+            $chaves = ChavesDoPluggy::query()->first();
+
+            if ($chaves === null) {
+                $this->line("{$usuario->email}: sem Open Finance configurado, ficou de fora.");
+
+                continue;
+            }
+
+            $this->info($usuario->email);
+            $falhou = ! $this->pessoa(new Pluggy($chaves), $importador, $desde) || $falhou;
+        }
+
+        return $falhou ? self::FAILURE : self::SUCCESS;
+    }
+
+    /**
+     * Todas as contas da pessoa cujo banco está aberto, com as chaves dela.
+     */
+    private function pessoa(Pluggy $pluggy, Importador $importador, ?CarbonImmutable $desde): bool
+    {
         // Cada conexão é um banco: os cofrinhos dele vão para a primeira conta (não cartão) vinculada.
         $itensComCofrinhos = [];
 
@@ -76,13 +136,10 @@ class SincronizarOpenFinance extends Command
         } catch (FalhaNoPluggy $erro) {
             $this->error($erro->getMessage());
 
-            return self::FAILURE;
+            return false;
         }
 
-        $this->newLine();
-        $this->line('Cada conta sincronizada aparece em Importações, no app, e dá para desfazer por lá.');
-
-        return self::SUCCESS;
+        return true;
     }
 
     /**

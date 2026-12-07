@@ -29,7 +29,7 @@ Separar por coluna seria pôr `user_id` em vinte tabelas e confiar que toda cons
 - Relatório que junte as duas pessoas não existe. Se um dia for preciso, ele vai abrir os dois bancos de propósito.
 - Restaurar um backup devolve todos os bancos juntos, do mesmo instante (roteiro em `docs/deploy.md`).
 - Os testes de mais de uma pessoa usam arquivos de verdade (`Tests\BancosEmArquivo`). Os outros continuam com o banco em memória.
-- O `.env` do Pluggy e o do Gemini ainda são um só para o app. Cada pessoa com os dela é o passo seguinte.
+- O Open Finance e a IA ainda eram do app inteiro. Cada pessoa com o Open Finance dela e a IA ligada ou não veio na 0029.
 
 ## Como é verificado
 

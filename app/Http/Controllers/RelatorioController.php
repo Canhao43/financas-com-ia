@@ -16,7 +16,9 @@ class RelatorioController extends Controller
     public function __invoke(Request $request, RelatorioMensal $relatorios, AnalistaDoMes $analista): Response
     {
         $mes = Mes::doTexto($request->string('mes')->toString());
-        $analise = Analise::query()->where('mes', $mes->format('Y-m'))->first();
+        // Com a IA desligada para a pessoa, a análise não aparece nem é oferecida.
+        $iaLigada = $request->user()?->ia_ligada === true;
+        $analise = $iaLigada ? Analise::query()->where('mes', $mes->format('Y-m'))->first() : null;
 
         return Inertia::render('relatorios/Mes', [
             'mes' => $mes->format('Y-m'),
@@ -32,7 +34,7 @@ class RelatorioController extends Controller
                 'escritaEm' => $analise->updated_at?->toDateString(),
                 'modelo' => $analise->modelo,
             ],
-            'analiseLigada' => $analista->configurado(),
+            'analiseLigada' => $iaLigada && $analista->configurado(),
             'temLancamentos' => Lancamento::query()->doMes($mes)->exists(),
         ]);
     }

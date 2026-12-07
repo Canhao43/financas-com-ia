@@ -112,6 +112,8 @@ nano .env   # cole a chave em APP_KEY e troque seu-nome em SERVER_NAME e APP_URL
 
 docker compose up -d --wait
 docker compose exec app php artisan usuario:criar   # cada pessoa do app, com o banco dela
+docker compose exec app php artisan usuario:ia seu@email.com ligada         # a IA começa desligada
+docker compose exec app php artisan openfinance:configurar --usuario=seu@email.com   # se usar o Open Finance
 ```
 
 Abra `https://seu-nome.duckdns.org`, entre e ative a autenticação em dois fatores em _Configurações → Segurança_; os códigos de recuperação vão para o mesmo lugar da chave do backup. O painel vai avisar que nenhum backup deu certo ainda: é o passo seguinte.

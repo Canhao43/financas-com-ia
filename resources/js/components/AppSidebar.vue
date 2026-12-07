@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3';
+import { Link, usePage } from '@inertiajs/vue3';
 import {
     ArrowLeftRight,
     ChartColumn,
@@ -11,6 +11,7 @@ import {
     Tags,
     Wallet,
 } from '@lucide/vue';
+import { computed } from 'vue';
 import AppLogo from '@/components/AppLogo.vue';
 import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
@@ -33,17 +34,24 @@ import { index as regras } from '@/routes/regras';
 import { index as lancamentos } from '@/routes/lancamentos';
 import type { NavItem } from '@/types';
 
-const mainNavItems: NavItem[] = [
+const page = usePage();
+
+// Com a IA desligada para a pessoa, o assistente não aparece no menu.
+const mainNavItems = computed<NavItem[]>(() => [
     {
         title: 'Painel',
         href: dashboard(),
         icon: LayoutGrid,
     },
-    {
-        title: 'Assistente',
-        href: assistente(),
-        icon: Sparkles,
-    },
+    ...(page.props.ia.ligada
+        ? [
+              {
+                  title: 'Assistente',
+                  href: assistente(),
+                  icon: Sparkles,
+              },
+          ]
+        : []),
     {
         title: 'Lançamentos',
         href: lancamentos(),
@@ -79,7 +87,7 @@ const mainNavItems: NavItem[] = [
         href: regras(),
         icon: ListFilter,
     },
-];
+]);
 </script>
 
 <template>
