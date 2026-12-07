@@ -33,6 +33,8 @@ php artisan usuario:criar # cada pessoa do app, com o banco dela — não existe
 composer dev              # servidor, fila e Vite
 ```
 
+No Windows, o PowerShell 5.1 barra o `npm.ps1` pela política de execução: use `npm.cmd` (por exemplo, `npm.cmd run build`).
+
 Cada pessoa tem o próprio arquivo de banco, ao lado do banco central (o de quem entra). Migration nova se aplica com `php artisan bancos:migrar`, que passa pelo central e pelo banco de cada pessoa. Quem usava o app antes disso, com tudo num arquivo só, roda uma vez `php artisan bancos:separar`: ele guarda uma cópia do banco antigo ao lado e separa o dado financeiro no banco da pessoa.
 
 O app fica em `http://localhost:8000`. No primeiro acesso, ative a autenticação em dois fatores em _Configurações → Segurança_.
@@ -47,7 +49,7 @@ Verificações (as mesmas do CI): `composer ci:check` — lint, checagem de tipo
 
 ## Produção
 
-Uma imagem Docker com FrankenPHP (HTTPS automático pelo Caddy) e SQLite, publicada no GHCR a cada merge — depois de o CI subi-la como em produção e testar de fora, inclusive fazer e restaurar um backup. Roda de graça: uma VM do Always Free da Oracle Cloud e um subdomínio do DuckDNS. Passo a passo em [`docs/deploy.md`](docs/deploy.md).
+Uma imagem Docker com FrankenPHP e SQLite, publicada no GHCR a cada merge — depois de o CI subi-la como em produção e testar de fora, inclusive fazer e restaurar um backup. Roda de graça numa VM do Always Free da Oracle Cloud, acessada só pela rede do Tailscale, que dá o HTTPS: nada fica aberto na internet, nem a tela de login. Passo a passo em [`docs/deploy.md`](docs/deploy.md).
 
 ## Princípios
 
@@ -75,7 +77,7 @@ O detalhe (contexto, alternativas descartadas, consequências e o teste que prov
 - [**SQLite em produção**](docs/decisoes/0009-sqlite-em-producao.md): um usuário, o mesmo banco dos testes, e o backup é um arquivo.
 - [**Backup cifrado fora do servidor**](docs/decisoes/0010-backup-cifrado-fora-do-servidor.md): o servidor cifra mas não consegue abrir, e o painel avisa quando atrasa.
 - [**Imagem testada pelo CI, deploy manual**](docs/decisoes/0011-imagem-testada-pelo-ci-e-deploy-manual.md): vai para o servidor exatamente a imagem que passou, e a chave do servidor não fica no GitHub.
-- [**Hospedagem grátis**](docs/decisoes/0012-hospedagem-gratis-oracle-e-duckdns.md): Oracle Always Free e DuckDNS, com o backup cobrindo o risco de a VM ser recuperada.
+- [**Hospedagem grátis**](docs/decisoes/0012-hospedagem-gratis-oracle-e-duckdns.md): Oracle Always Free, com o backup cobrindo o risco de a VM ser recuperada.
 - [**Transferência como tipo de categoria**](docs/decisoes/0013-transferencia-como-tipo-de-categoria.md): a fatura do cartão não conta duas vezes.
 - [**Um serviço só para todo número**](docs/decisoes/0014-um-servico-para-todo-numero-de-relatorio.md): a tela, o painel e a IA nunca discordam.
 - [**SDK oficial da Anthropic**](docs/decisoes/0015-sdk-oficial-da-anthropic.md): os recursos da API primeiro; o modelo é uma linha do `.env`.
@@ -90,6 +92,8 @@ O detalhe (contexto, alternativas descartadas, consequências e o teste que prov
 - [**Quem me deve**](docs/decisoes/0024-quem-me-deve.md): a parte de cada pessoa fica no gasto, e o reembolso dela dá a baixa; o app sugere o PIX que paga a parte.
 - [**Instalável no celular, sem service worker**](docs/decisoes/0027-instalavel-no-celular-sem-service-worker.md): abre pelo ícone e sem a barra do navegador, e nenhuma página com dado financeiro fica guardada no aparelho.
 - [**Um banco por pessoa**](docs/decisoes/0028-um-banco-por-pessoa.md): cada pessoa num arquivo SQLite, o login num banco central; o isolamento não depende de cada consulta lembrar de filtrar.
+- [**Open Finance e IA por pessoa**](docs/decisoes/0029-open-finance-e-ia-por-pessoa.md): cada pessoa com as chaves do Pluggy dela, cifradas no banco dela, e a IA ligada só para quem quer.
+- [**Acesso só pelo Tailscale**](docs/decisoes/0030-acesso-so-pelo-tailscale.md): o servidor não tem porta aberta para o site; só os aparelhos na rede do Tailscale chegam ao app.
 
 ## Stack
 

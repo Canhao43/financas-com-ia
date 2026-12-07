@@ -32,6 +32,6 @@ O app vai rodar num servidor pequeno, cuidado por uma pessoa, com dado financeir
 ## Como é verificado
 
 - `imagem.yml`: _Sobe como em produção_
-- `imagem.yml`: _O site responde por HTTPS, com os cabeçalhos de segurança_ — inclui o redirecionamento do HTTP, o PHP sem anunciar a versão e o cadastro respondendo 404
+- `imagem.yml`: _O site responde só no endereço local, com os cabeçalhos de segurança_ — inclui o redirecionamento do HTTP, o PHP sem anunciar a versão e o cadastro respondendo 404
 - `imagem.yml`: _Restaura com os comandos do docs/deploy.md_
 - `imagem.yml`: _Publica a imagem que passou no teste_
