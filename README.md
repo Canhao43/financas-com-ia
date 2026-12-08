@@ -49,7 +49,7 @@ Verificações (as mesmas do CI): `composer ci:check` — lint, checagem de tipo
 
 ## Produção
 
-Uma imagem Docker com FrankenPHP e SQLite, publicada no GHCR a cada merge — depois de o CI subi-la como em produção e testar de fora, inclusive fazer e restaurar um backup. Roda de graça numa VM do Always Free da Oracle Cloud, acessada só pela rede do Tailscale, que dá o HTTPS: nada fica aberto na internet, nem a tela de login. Passo a passo em [`docs/deploy.md`](docs/deploy.md).
+Uma imagem Docker com FrankenPHP e SQLite, publicada no GHCR a cada merge — depois de o CI subi-la como em produção e testar de fora, inclusive fazer e restaurar um backup. Roda de graça numa VM do Always Free da Oracle Cloud, acessada só pela rede do Tailscale, que dá o HTTPS: nada fica aberto na internet, nem a tela de login. Passo a passo em [`docs/deploy.md`](docs/deploy.md). O que o app guarda e o que sai do servidor está em [`docs/privacidade.md`](docs/privacidade.md).
 
 ## Princípios
 
