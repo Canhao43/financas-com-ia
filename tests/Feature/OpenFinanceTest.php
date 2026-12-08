@@ -287,6 +287,61 @@ class OpenFinanceTest extends TestCase
         $this->assertCount(3, $this->valores($this->corrente));
     }
 
+    public function test_o_que_entrou_e_saiu_dos_cofrinhos_depois_da_posicao_do_banco_e_acertado(): void
+    {
+        $this->corrente->forceFill(['pluggy_conta_id' => 'pluggy-corrente'])->save();
+        $this->cartao->forceFill(['pluggy_conta_id' => 'pluggy-cartao'])->save();
+        // Como o PicPay: hoje é 02/12, e a posição dos cofrinhos ainda é a de 28/11.
+        $this->investimentos = [[
+            ['id' => 'i1', 'type' => 'FIXED_INCOME', 'name' => 'Cofrinho', 'balance' => 1250.00, 'date' => '2026-11-28T03:00:00.000Z'],
+            ['id' => 'i2', 'type' => 'FIXED_INCOME', 'name' => 'Cofrinho', 'balance' => 40.00, 'date' => '2026-11-28T03:00:00.000Z'],
+            ['id' => 'i3', 'type' => 'FIXED_INCOME', 'name' => 'Cofrinho resgatado', 'balance' => 0, 'date' => '2026-10-02T03:00:00.000Z'],
+        ]];
+        $cofrinho = ['categoryId' => '03060000', 'category' => 'Proceeds interests and dividends', 'operationType' => 'OUTROS'];
+        $this->paginas['pluggy-corrente'] = [[
+            // Depois da posição: o resgate sai dos cofrinhos e o aporte entra.
+            [...$this->transacao('r1', '2026-11-30T20:43:00.000Z', 1250.37, 'CREDIT', 'Resgate na carteira Cofrinho'), ...$cofrinho],
+            [...$this->transacao('a1', '2026-12-01T13:21:00.000Z', -20.00, 'DEBIT', 'Aporte na carteira Cofrinho'), ...$cofrinho, 'categoryId' => '03000000'],
+            // No próprio dia da posição: a posição pode já contar com ele.
+            [...$this->transacao('r2', '2026-11-28T15:00:00.000Z', 15.00, 'CREDIT', 'Resgate na carteira Cofrinho'), ...$cofrinho],
+            // Rendimento pago na conta não tira nada da aplicação.
+            [...$this->transacao('j1', '2026-12-01T00:00:00.000Z', 0.35, 'CREDIT', 'REMUNERACAO APLICACAO AUTOMATICA'), ...$cofrinho, 'operationType' => 'RENDIMENTO_APLIC_FINANCEIRA'],
+            // Pendente ainda pode sumir; e o que não é de investimento não conta.
+            [...$this->transacao('a2', '2026-12-01T14:00:00.000Z', -50.00, 'DEBIT', 'Aporte na carteira Cofrinho', 'PENDING'), ...$cofrinho],
+            $this->transacao('s1', '2026-12-01T00:00:00.000Z', 4100.00, 'CREDIT', 'Salário'),
+        ]];
+        $this->pluggyResponde();
+
+        // 1250,00 + 40,00 − 1250,37 (resgate) + 20,00 (aporte)
+        $this->artisan('openfinance:sincronizar')
+            ->expectsOutputToContain('Nubank: R$ 59,63 nos cofrinhos.')
+            ->assertSuccessful();
+
+        $this->assertSame(5963, $this->corrente->refresh()->cofrinhos);
+        // A busca dos movimentos começa no dia seguinte ao da posição.
+        $this->assertTrue(Http::recorded(fn (Request $request) => str_contains($request->url(), '/v2/transactions')
+            && $request['accountId'] === 'pluggy-corrente' && $request['dateFrom'] === '2026-11-29')->isNotEmpty());
+    }
+
+    public function test_com_a_posicao_de_hoje_os_cofrinhos_ficam_como_o_banco_informa(): void
+    {
+        $this->corrente->forceFill(['pluggy_conta_id' => 'pluggy-corrente'])->save();
+        $this->cartao->forceFill(['pluggy_conta_id' => 'pluggy-cartao'])->save();
+        $this->investimentos = [[
+            ['id' => 'i1', 'type' => 'FIXED_INCOME', 'name' => 'Caixinha', 'balance' => 80.00, 'date' => '2026-12-02T03:00:00.000Z'],
+        ]];
+        $this->paginas['pluggy-corrente'] = [[
+            [...$this->transacao('r1', '2026-12-02T09:00:00.000Z', 20.00, 'CREDIT', 'Resgate RDB'), 'categoryId' => '03020000'],
+        ]];
+        $this->pluggyResponde();
+
+        $this->artisan('openfinance:sincronizar')->assertSuccessful();
+
+        $this->assertSame(8000, $this->corrente->refresh()->cofrinhos);
+        // Só a busca do extrato: nenhuma a mais atrás de movimentos.
+        $this->assertCount(1, Http::recorded(fn (Request $request) => str_contains($request->url(), '/v2/transactions') && $request['accountId'] === 'pluggy-corrente'));
+    }
+
     public function test_a_data_so_dia_nao_vira_o_dia_anterior_e_a_com_hora_vira_o_dia_de_sao_paulo(): void
     {
         $this->pluggyResponde();
