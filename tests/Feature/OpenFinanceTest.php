@@ -474,13 +474,15 @@ class OpenFinanceTest extends TestCase
         $this->assertSame(['item-1', 'item-2'], $chaves->itens);
     }
 
-    public function test_a_sincronizacao_de_todos_roda_todo_dia_de_manha(): void
+    public function test_a_sincronizacao_de_todos_roda_todo_dia_depois_da_atualizacao_do_meu_pluggy(): void
     {
         $agendado = collect(app(Schedule::class)->events())
             ->filter(fn (Event $evento) => str_contains((string) $evento->command, 'openfinance:sincronizar --todos'));
 
         $this->assertCount(1, $agendado);
-        $this->assertSame('0 6 * * *', $agendado->first()?->expression);
+        // O Meu Pluggy atualiza perto do meio-dia: às 16h30, a atualização do dia já chegou.
+        $this->assertSame('30 16 * * *', $agendado->first()?->expression);
+        $this->assertSame('America/Sao_Paulo', config('app.timezone'));
     }
 
     public function test_todos_e_usuario_juntos_nao_valem(): void

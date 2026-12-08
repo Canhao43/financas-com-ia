@@ -14,7 +14,7 @@ Como o app roda em produção, e como subir, fazer backup, restaurar e atualizar
 │  app         FrankenPHP: Caddy + PHP, só HTTP             │
 │  agendador   php artisan schedule:work                    │
 │                ├─ todo dia às 03:00: backup:criar         │
-│                └─ às 06:00: openfinance:sincronizar       │
+│                └─ às 16:30: openfinance:sincronizar       │
 │                                                           │
 │  volume "dados": central.sqlite · usuario-N.sqlite        │
 │                  (um por pessoa) · backups/ · rclone.conf │
