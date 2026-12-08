@@ -23,6 +23,10 @@ Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que p
 - **Janela:** da segunda vez em diante, a partir de 10 dias antes do fim da última sincronização; na primeira, 90 dias ou o `--desde`. O que vier repetido a deduplicação reconhece.
 - **Valor:** a API manda número JSON, que o PHP lê como float; vira centavos com `round` logo na entrada, exato para qualquer valor de duas casas, e daí em diante é só inteiro.
 - **Cofrinhos ao lado do saldo, não dentro.** A cada sincronização, a soma dos investimentos da conexão (`/investments`: CDB, RDB, caixinhas, fundo de reserva) fica na primeira conta (não cartão) vinculada daquele banco (`contas.cofrinhos`, com a data em `cofrinhos_em`) e aparece na tela de Contas. Não entra no saldo: o dinheiro que entra e sai deles já aparece como transferência. Se o banco não informar, os lançamentos entram mesmo assim e os cofrinhos ficam como estavam.
+- **Posição velha dos cofrinhos é acertada pela conta** (desde 07/12/2026). Há banco, como o PicPay, que leva dias para atualizar a posição dos investimentos, enquanto o resgate já aparece na conta no dia seguinte. O app somava a posição velha e mostrava como guardado um dinheiro que já tinha saído. Cada investimento vem com a data da posição (`date`). Quando a mais recente é de antes de hoje, os movimentos de investimento lançados na conta depois desse dia acertam o total: o resgate (`CREDIT`) desconta e o aporte (`DEBIT`) soma.
+    - O movimento é reconhecido pela categoria do Pluggy, o grupo Investimentos (`categoryId` 03...). A descrição muda de banco para banco.
+    - Ficam de fora o movimento do próprio dia da posição, que ela pode já contar, o pendente e o rendimento pago na conta (`operationType` `RENDIMENTO...`), que não tira nada da aplicação.
+    - O total nunca fica negativo. O resgate traz o rendimento dos dias depois da posição, e por isso o acerto pode ficar alguns centavos abaixo do real até o banco atualizar.
 - **Saldo para conferir só na conta corrente.** O saldo do cartão é a fatura, que não é o saldo da conta no app.
 
 ## Alternativas descartadas
@@ -54,6 +58,8 @@ Baixar o OFX de cada banco e de cada cartão todo mês é o tipo de tarefa que p
 - `OpenFinanceTest::test_o_pagamento_pendente_nao_duplica_quando_a_fatura_fecha`
 - `OpenFinanceTest::test_os_cofrinhos_do_banco_vao_para_a_conta_e_nao_para_o_cartao`
 - `OpenFinanceTest::test_sem_os_cofrinhos_os_lancamentos_entram_mesmo_assim`
+- `OpenFinanceTest::test_o_que_entrou_e_saiu_dos_cofrinhos_depois_da_posicao_do_banco_e_acertado`
+- `OpenFinanceTest::test_com_a_posicao_de_hoje_os_cofrinhos_ficam_como_o_banco_informa`
 - `ContaTest::test_os_cofrinhos_aparecem_ao_lado_do_saldo_sem_entrar_nele`
 - `OpenFinanceTest::test_a_data_so_dia_nao_vira_o_dia_anterior_e_a_com_hora_vira_o_dia_de_sao_paulo`
 - `OpenFinanceTest::test_cada_conta_vira_uma_importacao_e_so_a_corrente_leva_o_saldo_para_conferir`

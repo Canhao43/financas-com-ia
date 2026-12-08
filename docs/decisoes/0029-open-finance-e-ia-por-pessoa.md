@@ -12,7 +12,7 @@ O uso pessoal grátis do Pluggy é para ler as próprias contas. Cada pessoa pre
 
 - **As chaves do Pluggy ficam no banco de cada pessoa** (tabela `chaves_do_pluggy`), cifradas com a `APP_KEY`. `openfinance:configurar` grava as chaves no terminal do servidor, como o cadastro. Elas saem do `.env`.
 - **Um cliente do Pluggy por pessoa.** A chave de acesso que a API devolve (vale 2 h) nunca serve para ler as conexões de outra pessoa.
-- **A sincronização roda todo dia às 6h** (`openfinance:sincronizar --todos`, no agendador). Ela passa por cada pessoa que configurou o Open Finance, uma de cada vez. A falha de uma não impede as outras.
+- **A sincronização roda todo dia às 16h30** (`openfinance:sincronizar --todos`, no agendador). Ela passa por cada pessoa que configurou o Open Finance, uma de cada vez. A falha de uma não impede as outras. Até 07/12/2026 rodava às 6h. Mas o Meu Pluggy atualiza cada conexão uma vez por dia, perto do meio-dia (de 11h30 a 15h15 nas conexões do primeiro usuário), e às 6h o app ficava um dia atrás.
 - **A IA liga e desliga por pessoa** (`users.ia_ligada`, no banco central), pelo comando `usuario:ia`. Com ela desligada:
     - o menu do assistente e o cartão da análise somem;
     - as rotas dão 404 antes de qualquer chamada.
@@ -45,4 +45,4 @@ O uso pessoal grátis do Pluggy é para ler as próprias contas. Cada pessoa pre
 - `DoisUsuariosTest::test_o_open_finance_de_cada_pessoa_usa_as_chaves_dela_e_grava_no_banco_dela` — reaproveitar o cliente do Pluggy da primeira pessoa faz o teste falhar
 - `OpenFinanceTest::test_configurar_guarda_as_chaves_cifradas_no_banco_da_pessoa`
 - `OpenFinanceTest::test_configurar_de_novo_troca_os_itens_e_o_segredo_em_branco_fica`
-- `OpenFinanceTest::test_a_sincronizacao_de_todos_roda_todo_dia_de_manha`
+- `OpenFinanceTest::test_a_sincronizacao_de_todos_roda_todo_dia_depois_da_atualizacao_do_meu_pluggy`
