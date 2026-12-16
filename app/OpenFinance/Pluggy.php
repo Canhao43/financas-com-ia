@@ -53,28 +53,70 @@ final class Pluggy
     }
 
     /**
-     * Quanto está guardado nos cofrinhos de uma conexão, em centavos: a soma dos investimentos
+     * Quanto está guardado nos cofrinhos do banco da conta, em centavos: a soma dos investimentos
      * (CDB, RDB, caixinhas, fundo de reserva) que o banco informa pelo Open Finance. Cofrinho
      * resgatado continua na lista com saldo zero.
      *
+     * Há banco (o PicPay) que leva dias para atualizar a posição dos investimentos, enquanto o
+     * resgate já aparece na conta no dia seguinte. A posição vem com a data dela: o que entrou e
+     * saiu dos cofrinhos pela conta depois desse dia é acertado aqui.
+     *
      * @throws FalhaNoPluggy
      */
-    public function cofrinhos(string $item): int
+    public function cofrinhos(ContaDoPluggy $conta): int
     {
         $total = 0;
+        $posicao = null;
         $pagina = 1;
 
         do {
-            $resposta = $this->get('/investments', ['itemId' => $item, 'page' => $pagina], 'os cofrinhos');
+            $resposta = $this->get('/investments', ['itemId' => (string) $conta->item, 'page' => $pagina], 'os cofrinhos');
 
             foreach ($this->lista($resposta['results'] ?? null) as $investimento) {
                 $total += self::centavos($investimento['balance'] ?? 0);
+                $dia = $this->diaOuNulo($this->texto($investimento, 'date'));
+                $posicao = $dia !== null && ($posicao === null || $dia->gt($posicao)) ? $dia : $posicao;
             }
 
             $paginas = is_int($resposta['totalPages'] ?? null) ? $resposta['totalPages'] : 1;
         } while (++$pagina <= min($paginas, 20));
 
-        return $total;
+        if ($posicao !== null && $posicao->lt(CarbonImmutable::today())) {
+            $total += $this->movimentosDosCofrinhos($conta, $posicao);
+        }
+
+        return max(0, $total);
+    }
+
+    /**
+     * O que foi para os cofrinhos (aporte, saída da conta) menos o que voltou deles (resgate,
+     * entrada na conta) depois do dia da posição. O movimento do próprio dia fica de fora: a
+     * posição pode já contar com ele. O movimento é reconhecido pela categoria do Pluggy, o grupo
+     * Investimentos (03...), porque a descrição muda de banco para banco. O rendimento pago na
+     * conta, que não tira nada da aplicação, fica de fora.
+     *
+     * @throws FalhaNoPluggy
+     */
+    private function movimentosDosCofrinhos(ContaDoPluggy $conta, CarbonImmutable $posicao): int
+    {
+        $movimentos = 0;
+
+        foreach ($this->transacoesDaApi($conta, $posicao->addDay(), CarbonImmutable::today()) as $transacao) {
+            if (($transacao['status'] ?? 'POSTED') !== 'POSTED'
+                || ! str_starts_with($this->texto($transacao, 'categoryId'), '03')
+                || str_starts_with($this->texto($transacao, 'operationType'), 'RENDIMENTO')
+                || ! $this->data($this->texto($transacao, 'date'))->gt($posicao)) {
+                continue;
+            }
+
+            $movimentos += match ($transacao['type'] ?? null) {
+                'DEBIT' => $this->valorEmCentavos($transacao),
+                'CREDIT' => -$this->valorEmCentavos($transacao),
+                default => 0,
+            };
+        }
+
+        return $movimentos;
     }
 
     /**
@@ -87,29 +129,11 @@ final class Pluggy
      */
     public function extrato(ContaDoPluggy $conta, CarbonImmutable $de, CarbonImmutable $ate): Extrato
     {
-        $lidas = [];
-        $cursor = null;
-        $paginas = 0;
+        $lidas = array_values(array_filter($this->transacoesDaApi($conta, $de, $ate), function (array $transacao) use ($conta) {
+            $status = $transacao['status'] ?? 'POSTED';
 
-        do {
-            $resposta = $this->get('/v2/transactions', array_filter([
-                'accountId' => $conta->id,
-                'dateFrom' => $de->toDateString(),
-                'dateTo' => $ate->toDateString(),
-                'after' => $cursor,
-            ]), "os lançamentos de {$conta->descricao()}");
-
-            foreach ($this->lista($resposta['results'] ?? null) as $transacao) {
-                $status = $transacao['status'] ?? 'POSTED';
-
-                if ($status === 'POSTED' || ($conta->cartao && $status === 'PENDING')) {
-                    $lidas[] = $transacao;
-                }
-            }
-
-            $cursor = $this->cursor($resposta['next'] ?? null);
-            // Teto de páginas (500 lançamentos cada): um cursor que não acaba não vira laço infinito.
-        } while ($cursor !== null && ++$paginas < 100);
+            return $status === 'POSTED' || ($conta->cartao && $status === 'PENDING');
+        }));
 
         if ($conta->cartao) {
             $lidas = $this->semParcelaRepetida($this->semPagamentoEmDobro($lidas));
@@ -127,6 +151,36 @@ final class Pluggy
             saldo: $conta->saldo,
             saldoEm: $conta->saldo === null ? null : CarbonImmutable::today(),
         );
+    }
+
+    /**
+     * Todos os lançamentos da conta no período, como a API manda, seguindo as páginas.
+     *
+     * @return list<array<mixed>>
+     *
+     * @throws FalhaNoPluggy
+     */
+    private function transacoesDaApi(ContaDoPluggy $conta, CarbonImmutable $de, CarbonImmutable $ate): array
+    {
+        $lidas = [];
+        $cursor = null;
+        $paginas = 0;
+
+        do {
+            $resposta = $this->get('/v2/transactions', array_filter([
+                'accountId' => $conta->id,
+                'dateFrom' => $de->toDateString(),
+                'dateTo' => $ate->toDateString(),
+                'after' => $cursor,
+            ]), "os lançamentos de {$conta->descricao()}");
+
+            array_push($lidas, ...$this->lista($resposta['results'] ?? null));
+
+            $cursor = $this->cursor($resposta['next'] ?? null);
+            // Teto de páginas (500 lançamentos cada): um cursor que não acaba não vira laço infinito.
+        } while ($cursor !== null && ++$paginas < 100);
+
+        return $lidas;
     }
 
     /**
@@ -319,6 +373,19 @@ final class Pluggy
         $dia = $utc->format('H:i:s.u') === '00:00:00.000000' ? $utc : $utc->setTimezone(config()->string('app.timezone'));
 
         return CarbonImmutable::create($dia->year, $dia->month, $dia->day) ?? throw new FalhaNoPluggy("Data inválida: \"{$iso}\".");
+    }
+
+    /**
+     * A data da posição de um investimento é só um apoio: sem ela, ou sem dar para ler, os
+     * cofrinhos ficam como o banco informou.
+     */
+    private function diaOuNulo(string $iso): ?CarbonImmutable
+    {
+        try {
+            return $iso === '' ? null : $this->data($iso);
+        } catch (FalhaNoPluggy) {
+            return null;
+        }
     }
 
     /**

@@ -129,7 +129,7 @@ class SincronizarOpenFinance extends Command
 
                     if (! $daApi->cartao && $daApi->item !== null && ! in_array($daApi->item, $itensComCofrinhos, true)) {
                         $itensComCofrinhos[] = $daApi->item;
-                        $this->cofrinhos($pluggy, $daApi->item, $conta);
+                        $this->cofrinhos($pluggy, $daApi, $conta);
                     }
                 }
             }
@@ -184,10 +184,10 @@ class SincronizarOpenFinance extends Command
      * O que está guardado nos cofrinhos do banco. Fica ao lado do saldo, não dentro dele. Se o
      * banco não informar, a sincronização dos lançamentos não para por isso.
      */
-    private function cofrinhos(Pluggy $pluggy, string $item, Conta $conta): void
+    private function cofrinhos(Pluggy $pluggy, ContaDoPluggy $daApi, Conta $conta): void
     {
         try {
-            $total = $pluggy->cofrinhos($item);
+            $total = $pluggy->cofrinhos($daApi);
         } catch (FalhaNoPluggy $erro) {
             $this->warn("{$conta->nome}: os cofrinhos ficaram como estavam. {$erro->getMessage()}");
 
